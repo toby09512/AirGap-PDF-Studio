@@ -6,9 +6,28 @@
 ![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=flat-square)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-41%20passed-10b981?style=flat-square)
+![Windows EXE](https://img.shields.io/badge/Windows%20x64-Standalone%20EXE-0078d4?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)
 
 專為機敏文件、內部法務審閱與高安全要求情境打造：提供對標桌面級 PDF 軟體的 **25 項工具、28 條 API 與 5 大視覺互動工作台**——涵蓋頁面整理、壓縮修復、Office（Word / Excel / PowerPoint）雙向互轉、PDF/A 歸檔、多頁籤離線閱讀器、Canvas 互動標註與手繪簽名、雙檔視覺差異比對、串聯任務管線與繁中／英文離線 ONNX OCR——**全程透過 `io.BytesIO` 於本機記憶體內完成，不連線外部雲端 API，也不將使用者檔案寫入磁碟暫存目錄**。
+
+---
+
+## 實機操作預覽（Live Demo）
+
+![AirGap-PDF-Studio v2.1.0 Live Demo](docs/assets/demo.gif)
+
+---
+
+## Windows 用戶一鍵免安裝下載（Standalone EXE）
+
+一般 Windows 使用者**無需安裝 Python 或任何套件**，直接下載單一執行檔雙擊即可使用（自動尋找本機可用 Port 並開啟瀏覽器）：
+
+- **下載最新版本**：[AirGap-PDF-Studio-v2.1.0-win64.exe](https://github.com/toby09512/AirGap-PDF-Studio/releases/download/v2.1.0/AirGap-PDF-Studio-v2.1.0-win64.exe)（Windows 10/11 64-bit，約 127 MB，內含完整離線引擎與繁中／英文 ONNX OCR 模型）
+- **版本頁面**：[GitHub Releases — v2.1.0](https://github.com/toby09512/AirGap-PDF-Studio/releases/tag/v2.1.0)
+- **SHA-256 校驗碼**：`4fff5d3e386535833d9086127afb7bc430528cffa151e4e85e52823d3d711a94`
+
+> 提示：首次雙擊因未購買商業程式碼簽章，Windows SmartScreen 可能會顯示警告，點選「其他資訊」→「仍要執行」即可；關閉黑色主控台視窗即完全釋放所有記憶體並結束程式。
 
 ---
 
@@ -108,7 +127,12 @@ AirGap-PDF-Studio/
 │       ├── app.css              # 深／淺色雙主題與響應式佈局
 │       └── app.js               # XSS 防護、拖放排序、閱讀器、Canvas 編輯簽名、比對與管線前端
 ├── docs/
-│   └── GOALS.md                 # 產品定位、資安開發準則與階段里程碑
+│   ├── GOALS.md                 # 產品定位、資安開發準則與階段里程碑
+│   └── assets/
+│       ├── demo.gif             # 7 大核心工作台操作展示動畫
+│       ├── dashboard.png        # 25 項工具深色主介面截圖
+│       └── compare.png          # 雙檔並排視覺差異比對截圖
+├── launcher.py                  # Windows 獨立 EXE 桌面啟動器（自動開 Port 與瀏覽器）
 ├── tests/
 │   ├── test_pdf_engine.py       # 基礎核心引擎單元測試
 │   ├── test_api.py              # 基礎 API 整合測試

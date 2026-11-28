@@ -19,10 +19,13 @@ htmlcov/
 .env
 .env.*
 
-# Logs & temporary files
+# Logs, builds & temporary files
 *.log
 tmp/
 temp/
+build/
+dist/
+*.spec
 
 # IDE & OS artifacts
 .vscode/

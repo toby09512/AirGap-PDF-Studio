@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from pathlib import Path
 from typing import List, Optional
 
@@ -49,7 +50,10 @@ MAX_UPLOAD_MB = max(1, int(os.getenv("AIRGAP_MAX_UPLOAD_MB", "100")))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 
 app = FastAPI(title="AirGap-PDF-Studio", version="2.1.0")
-BASE_DIR = Path(__file__).resolve().parent
+if hasattr(sys, "_MEIPASS"):
+    BASE_DIR = Path(getattr(sys, "_MEIPASS")) / "app"
+else:
+    BASE_DIR = Path(__file__).resolve().parent
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 _CSP_POLICY = (
