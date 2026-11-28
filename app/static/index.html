@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirGap-PDF-Studio // 100% Offline PDF Workstation</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23090d16'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='16' font-weight='bold' fill='%2300e5ff'%3EP%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #090d16;
+      --card: #111827;
+      --border: rgba(56, 189, 248, 0.2);
+      --accent: #00e5ff;
+      --green: #10b981;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      padding: 32px 20px;
+    }
+    .container { max-width: 980px; margin: 0 auto; }
+    header {
+      text-align: center;
+      margin-bottom: 40px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 24px;
+    }
+    .badge {
+      display: inline-block;
+      font-family: monospace;
+      font-size: 0.8rem;
+      color: var(--green);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 2rem; letter-spacing: -0.5px; }
+    h1 span { color: var(--accent); }
+    header p { color: var(--muted); margin-top: 8px; font-size: 0.95rem; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
+    }
+    .tool-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .tool-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-3px);
+    }
+    .tool-tag {
+      font-family: monospace;
+      font-size: 0.75rem;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    .tool-card h3 { font-size: 1.15rem; margin-bottom: 8px; }
+    .tool-card p { font-size: 0.88rem; color: var(--muted); line-height: 1.5; }
+
+    /* Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .modal-backdrop.active { display: flex; }
+    .modal {
+      background: var(--card);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 480px;
+      padding: 26px;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .close-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 1.4rem;
+      cursor: pointer;
+    }
+    .form-group { margin-bottom: 16px; }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input[type="file"], input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+    .submit-btn {
+      width: 100%;
+      padding: 12px;
+      background: var(--accent);
+      color: #090d16;
+      border: none;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+    .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #statusMsg {
+      margin-top: 12px;
+      font-size: 0.85rem;
+      text-align: center;
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge">● 100% OFFLINE // ZERO-DISK-RESIDUE</div>
+      <h1>AirGap-<span>PDF</span>-Studio</h1>
+      <p>本地離線 PDF 資安工作站 — 全程記憶體內處理，機敏文件絕不上雲</p>
+    </header>
+
+    <div class="grid">
+      <div class="tool-card" onclick="openTool('merge')">
+        <div class="tool-tag">[01] ORGANIZE</div>
+        <h3>合併 PDF (Merge)</h3>
+        <p>選取多個 PDF 檔案，在本地記憶體中瞬間合併為單一最佳化檔案。</p>
+      </div>
+
+      <div class="tool-card" onclick="openTool('split')">
+        <div class="tool-tag">[02] ORGANIZE</div>
+        <h3>拆分 / 提取頁面 (Split)</h3>
+        <p>輸入指定頁碼範圍（例如 1-3, 5），精準提取所需頁面。</p>
+      </div>
+
+      <div class="tool-card" onclick="openTool('encrypt')">
+        <div class="tool-tag">[03] SECURITY</div>
+        <h3>AES-256 加密 (Encrypt)</h3>
+        <p>採用軍規級 AES-256 演算法為 PDF 加上開啟密碼保護。</p>
+      </div>
+
+      <div class="tool-card" onclick="openTool('redact')">
+        <div class="tool-tag">[04] OPSEC // REDACT</div>
+        <h3>不可逆密文塗黑 & 清除軌跡</h3>
+        <p>從底層刪除敏感關鍵字物件（非單純蓋黑框）並徹底抹除 Metadata。</p>
+      </div>
+
+      <div class="tool-card" onclick="openTool('watermark')">
+        <div class="tool-tag">[05] EDIT</div>
+        <h3>防偽浮水印 (Watermark)</h3>
+        <p>全頁自動加上斜向半透明浮水印（如：機密、僅供內部審閱）。</p>
+      </div>
+
+      <div class="tool-card" onclick="openTool('markdown')">
+        <div class="tool-tag">[06] AI / LLM</div>
+        <h3>PDF 轉 Markdown</h3>
+        <p>離線將 PDF 提取為乾淨的 Markdown 格式，方便餵給本地 LLM 或筆記整理。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modalTitle">工具標題</h3>
+        <button class="close-btn" onclick="closeModal()">&times;</button>
+      </div>
+      <form id="toolForm">
+        <div class="form-group">
+          <label id="fileLabel">選擇 PDF 檔案</label>
+          <input type="file" id="fileInput" accept=".pdf" required />
+        </div>
+        <div id="extraFields"></div>
+        <button type="submit" class="submit-btn" id="submitBtn">執行本地處理並下載</button>
+        <div id="statusMsg"></div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let currentTool = "";
+    const modal = document.getElementById("modal");
+    const modalTitle = document.getElementById("modalTitle");
+    const fileInput = document.getElementById("fileInput");
+    const fileLabel = document.getElementById("fileLabel");
+    const extraFields = document.getElementById("extraFields");
+    const statusMsg = document.getElementById("statusMsg");
+    const submitBtn = document.getElementById("submitBtn");
+
+    const configs = {
+      merge: {
+        title: "合併 PDF (Merge)",
+        endpoint: "/api/merge",
+        multiple: true,
+        label: "選擇多個 PDF 檔案（可按住 Ctrl 多選）",
+        filename: "merged.pdf",
+        fields: ""
+      },
+      split: {
+        title: "拆分 / 提取頁面 (Split)",
+        endpoint: "/api/split",
+        multiple: false,
+        label: "選擇單一 PDF 檔案",
+        filename: "split.pdf",
+        fields: `<div class="form-group"><label>頁碼範圍（例如：1-3, 5）</label><input type="text" name="page_range" placeholder="1-2, 4" required /></div>`
+      },
+      encrypt: {
+        title: "AES-256 加密 (Encrypt)",
+        endpoint: "/api/encrypt",
+        multiple: false,
+        label: "選擇要加密的 PDF 檔案",
+        filename: "encrypted_aes256.pdf",
+        fields: `<div class="form-group"><label>設定開啟密碼</label><input type="password" name="password" placeholder="輸入密碼" required /></div>`
+      },
+      redact: {
+        title: "不可逆密文塗黑 & 清除 Metadata",
+        endpoint: "/api/redact",
+        multiple: false,
+        label: "選擇要脫敏的 PDF 檔案",
+        filename: "redacted_sanitized.pdf",
+        fields: `
+          <div class="form-group"><label>敏感關鍵字（多個請用逗號分隔，可留空僅清 Metadata）</label><input type="text" name="keywords" placeholder="例如：機密, 身分證字號, 192.168" /></div>
+          <div class="form-group checkbox-row"><input type="checkbox" name="scrub_metadata" id="scrub" checked /><label for="scrub" style="margin:0;color:#f3f4f6;">同時清除作者、建立時間與隱藏 XML Metadata</label></div>`
+      },
+      watermark: {
+        title: "防偽浮水印 (Watermark)",
+        endpoint: "/api/watermark",
+        multiple: false,
+        label: "選擇 PDF 檔案",
+        filename: "watermarked.pdf",
+        fields: `<div class="form-group"><label>浮水印文字（建議英文或數字）</label><input type="text" name="text" placeholder="CONFIDENTIAL // INTERNAL USE" required /></div>`
+      },
+      markdown: {
+        title: "PDF 轉 Markdown (LLM Ready)",
+        endpoint: "/api/to-markdown",
+        multiple: false,
+        label: "選擇 PDF 檔案",
+        filename: "extracted.md",
+        fields: ""
+      }
+    };
+
+    function openTool(tool) {
+      currentTool = tool;
+      const cfg = configs[tool];
+      modalTitle.textContent = cfg.title;
+      fileLabel.textContent = cfg.label;
+      fileInput.multiple = cfg.multiple;
+      fileInput.value = "";
+      extraFields.innerHTML = cfg.fields;
+      statusMsg.textContent = "";
+      modal.classList.add("active");
+    }
+
+    function closeModal() {
+      modal.classList.remove("active");
+    }
+
+    document.getElementById("toolForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const cfg = configs[currentTool];
+      const formData = new FormData();
+
+      if (cfg.multiple) {
+        for (const f of fileInput.files) formData.append("files", f);
+      } else {
+        formData.append("file", fileInput.files[0]);
+      }
+
+      const inputs = extraFields.querySelectorAll("input");
+      inputs.forEach(inp => {
+        if (inp.type === "checkbox") formData.append(inp.name, inp.checked);
+        else formData.append(inp.name, inp.value);
+      });
+
+      submitBtn.disabled = true;
+      statusMsg.style.color = "#00e5ff";
+      statusMsg.textContent = "⏳ 正在本地記憶體處理中...";
+
+      try {
+        const res = await fetch(cfg.endpoint, { method: "POST", body: formData });
+        if (!res.ok) {
+          let errMsg = "處理失敗";
+          try {
+            const err = await res.json();
+            if (typeof err.detail === "string") errMsg = err.detail;
+            else if (err.detail) errMsg = JSON.stringify(err.detail);
+          } catch (_) {
+            errMsg = `HTTP ${res.status}`;
+          }
+          throw new Error(errMsg);
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = cfg.filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        statusMsg.style.color = "#10b981";
+        statusMsg.textContent = "✅ 處理完成！檔案已自動下載。";
+      } catch (err) {
+        statusMsg.style.color = "#ef4444";
+        statusMsg.textContent = "❌ 錯誤：" + err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
