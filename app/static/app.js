@@ -1,0 +1,1244 @@
+// ============================================================
+// AirGap-PDF-Studio v2.0 — 100% Offline Frontend Workstation
+// ============================================================
+
+const TOOL_CATALOG = [
+  // --- ORGANIZE ---
+  {
+    id: "merge",
+    cat: "organize",
+    tag: "[01] ORGANIZE",
+    title: "合併 PDF (Merge)",
+    desc: "選取多個 PDF 檔案，在本地記憶體中瞬間合併為單一最佳化檔案。",
+    endpoint: "/api/merge",
+    multiple: true,
+    accept: ".pdf",
+    label: "選擇多個 PDF 檔案（可按住 Ctrl 多選）",
+    filename: "merged.pdf",
+    fields: ""
+  },
+  {
+    id: "split",
+    cat: "organize",
+    tag: "[02] ORGANIZE",
+    title: "拆分 / 提取頁面 (Split)",
+    desc: "輸入指定頁碼範圍（例如 1-3, 5），精準提取所需頁面。",
+    endpoint: "/api/split",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇單一 PDF 檔案",
+    filename: "split.pdf",
+    fields: `<div class="form-group"><label>頁碼範圍（例如：1-3, 5）</label><input type="text" name="page_range" placeholder="1-2, 4" required /></div>`
+  },
+  {
+    id: "split-zip",
+    cat: "organize",
+    tag: "[03] ORGANIZE",
+    title: "固定頁數拆分 (Split ZIP)",
+    desc: "每 N 頁（預設每 1 頁）自動拆分為獨立 PDF，並於記憶體打包成 ZIP。",
+    endpoint: "/api/split-zip",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇要拆分的 PDF 檔案",
+    filename: "split_pages.zip",
+    fields: `<div class="form-group"><label>每個輸出檔包含幾頁</label><input type="number" name="chunk_size" value="1" min="1" required /></div>`
+  },
+  {
+    id: "remove-pages",
+    cat: "organize",
+    tag: "[04] ORGANIZE",
+    title: "刪除指定頁面 (Remove)",
+    desc: "輸入要移除的頁碼或區間，快速剔除多餘頁面。",
+    endpoint: "/api/remove-pages",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "removed_pages.pdf",
+    fields: `<div class="form-group"><label>要刪除的頁碼（例如：2, 4-5）</label><input type="text" name="page_range" placeholder="2" required /></div>`
+  },
+  {
+    id: "rotate",
+    cat: "organize",
+    tag: "[05] ORGANIZE",
+    title: "旋轉頁面 (Rotate)",
+    desc: "將全部或指定頁面順時針旋轉 90°、180° 或 270°。",
+    endpoint: "/api/rotate",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "rotated.pdf",
+    fields: `
+      <div class="form-row">
+        <div class="form-group"><label>旋轉角度</label><select name="angle"><option value="90">順時針 90°</option><option value="180">旋轉 180°</option><option value="270">逆時針 90° (270°)</option></select></div>
+        <div class="form-group"><label>套用頁碼（all 或 1-2, 4）</label><input type="text" name="page_range" value="all" required /></div>
+      </div>`
+  },
+  {
+    id: "visual-organize",
+    cat: "organize",
+    tag: "[06] VISUAL",
+    title: "視覺化頁面重排 (Organize)",
+    desc: "載入每頁縮圖，以拖曳方式排序、逐頁旋轉、複製或刪除頁面。",
+    openView: "organizer"
+  },
+
+  // --- OPTIMIZE ---
+  {
+    id: "compress",
+    cat: "optimize",
+    tag: "[07] OPTIMIZE",
+    title: "壓縮 PDF (Compress)",
+    desc: "透過結構清理與圖片重採樣大幅縮減體積，同時顯示壓縮比率。",
+    endpoint: "/api/compress",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇要壓縮的 PDF 檔案",
+    filename: "compressed.pdf",
+    fields: `<div class="form-group"><label>壓縮等級</label><select name="level"><option value="low">低壓縮（無損結構清理）</option><option value="medium" selected>推薦壓縮（畫質與體積平衡）</option><option value="high">極致壓縮（最小檔案體積）</option></select></div>`
+  },
+  {
+    id: "repair",
+    cat: "optimize",
+    tag: "[08] OPTIMIZE",
+    title: "修復 PDF (Repair)",
+    desc: "於記憶體內重建損壞的交叉參考表與 PDF 結構，救援異常檔案。",
+    endpoint: "/api/repair",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇要修復的 PDF 檔案",
+    filename: "repaired.pdf",
+    fields: ""
+  },
+  {
+    id: "pdfa",
+    cat: "optimize",
+    tag: "[09] ARCHIVE",
+    title: "PDF 轉 PDF/A (長期歸檔)",
+    desc: "移除加密與不合規結構並寫入標準 PDF/A XMP Metadata，適合長期保存。",
+    endpoint: "/api/pdf-to-pdfa",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "archived_pdfa.pdf",
+    fields: `<div class="form-group"><label>PDF/A 標準版本</label><select name="conformance"><option value="2b" selected>PDF/A-2b（推薦）</option><option value="1b">PDF/A-1b</option><option value="3b">PDF/A-3b</option></select></div>`
+  },
+
+  // --- CONVERT TO PDF ---
+  {
+    id: "images-to-pdf",
+    cat: "convert-to",
+    tag: "[10] CONVERT TO",
+    title: "圖片轉 PDF (Image → PDF)",
+    desc: "將多張 JPG / PNG / WebP / TIFF 圖片於記憶體內合併為單一 PDF。",
+    endpoint: "/api/images-to-pdf",
+    multiple: true,
+    accept: "image/*",
+    label: "選擇一張或多張圖片",
+    filename: "images_to_pdf.pdf",
+    fields: `
+      <div class="form-row">
+        <div class="form-group"><label>頁面尺寸</label><select name="page_size"><option value="fit" selected>依圖片原始比例</option><option value="a4">A4 標準紙張</option><option value="letter">Letter 美規紙張</option></select></div>
+        <div class="form-group"><label>邊距 (pt)</label><input type="number" name="margin" value="0" min="0" max="100" /></div>
+      </div>`
+  },
+  {
+    id: "word-to-pdf",
+    cat: "convert-to",
+    tag: "[11] CONVERT TO",
+    title: "Word 轉 PDF (DOCX → PDF)",
+    desc: "100% 離線純記憶體將 .docx 文件（含標題、繁體中文與表格）轉為 PDF。",
+    endpoint: "/api/word-to-pdf",
+    multiple: false,
+    accept: ".docx",
+    label: "選擇 Word (.docx) 檔案",
+    filename: "word_converted.pdf",
+    fields: ""
+  },
+  {
+    id: "excel-to-pdf",
+    cat: "convert-to",
+    tag: "[12] CONVERT TO",
+    title: "Excel 轉 PDF (XLSX → PDF)",
+    desc: "離線將 .xlsx 試算表逐工作表排版轉換為橫向 A4 PDF。",
+    endpoint: "/api/excel-to-pdf",
+    multiple: false,
+    accept: ".xlsx",
+    label: "選擇 Excel (.xlsx) 檔案",
+    filename: "excel_converted.pdf",
+    fields: ""
+  },
+  {
+    id: "pptx-to-pdf",
+    cat: "convert-to",
+    tag: "[13] CONVERT TO",
+    title: "PowerPoint 轉 PDF (PPTX → PDF)",
+    desc: "離線將 .pptx 簡報依原投影片尺寸轉換為 PDF。",
+    endpoint: "/api/pptx-to-pdf",
+    multiple: false,
+    accept: ".pptx",
+    label: "選擇 PowerPoint (.pptx) 檔案",
+    filename: "pptx_converted.pdf",
+    fields: ""
+  },
+
+  // --- CONVERT FROM PDF ---
+  {
+    id: "pdf-to-images",
+    cat: "convert-from",
+    tag: "[14] CONVERT FROM",
+    title: "PDF 轉圖片 (JPG / PNG ZIP)",
+    desc: "將 PDF 頁面匯出為高解析 JPG 或 PNG 圖檔，並自動打包成 ZIP。",
+    endpoint: "/api/pdf-to-images",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "pdf_images.zip",
+    fields: `
+      <div class="form-row">
+        <div class="form-group"><label>輸出格式</label><select name="img_format"><option value="jpg" selected>JPG</option><option value="png">PNG（無損）</option></select></div>
+        <div class="form-group"><label>解析度 DPI</label><input type="number" name="dpi" value="150" min="72" max="300" /></div>
+      </div>
+      <div class="form-group"><label>頁碼範圍（all 或 1-3）</label><input type="text" name="page_range" value="all" /></div>`
+  },
+  {
+    id: "pdf-to-word",
+    cat: "convert-from",
+    tag: "[15] CONVERT FROM",
+    title: "PDF 轉 Word (PDF → DOCX)",
+    desc: "離線提取段落、標題、表格與圖片並重建為可編輯 .docx 文件。",
+    endpoint: "/api/pdf-to-word",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "converted.docx",
+    fields: ""
+  },
+  {
+    id: "pdf-to-excel",
+    cat: "convert-from",
+    tag: "[16] CONVERT FROM",
+    title: "PDF 轉 Excel (PDF → XLSX)",
+    desc: "自動偵測 PDF 頁面中的表格並匯出為分頁樣式化 .xlsx 試算表。",
+    endpoint: "/api/pdf-to-excel",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "extracted_tables.xlsx",
+    fields: ""
+  },
+  {
+    id: "pdf-to-pptx",
+    cat: "convert-from",
+    tag: "[17] CONVERT FROM",
+    title: "PDF 轉 PowerPoint (PDF → PPTX)",
+    desc: "將 PDF 頁面轉換為 PowerPoint 簡報（支援原貌與可編輯文字框模式）。",
+    endpoint: "/api/pdf-to-pptx",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "converted_slides.pptx",
+    fields: `<div class="form-group"><label>轉換模式</label><select name="mode"><option value="visual" selected>高解析原貌投影片</option><option value="editable">可編輯文字框模式</option></select></div>`
+  },
+  {
+    id: "markdown",
+    cat: "convert-from",
+    tag: "[18] AI / LLM",
+    title: "PDF 轉 Markdown",
+    desc: "離線將 PDF 提取為乾淨的 Markdown 格式，方便餵給本地 LLM 或筆記整理。",
+    endpoint: "/api/to-markdown",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "extracted.md",
+    fields: ""
+  },
+
+  // --- EDIT & OCR ---
+  {
+    id: "watermark",
+    cat: "edit",
+    tag: "[19] EDIT",
+    title: "防偽浮水印 (Watermark)",
+    desc: "支援繁中/英文與圖片浮水印，可自訂斜角、透明度、位置或滿版平鋪。",
+    endpoint: "/api/watermark",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "watermarked.pdf",
+    fields: `
+      <div class="form-group"><label>浮水印文字（支援中文與英文）</label><input type="text" name="text" placeholder="CONFIDENTIAL // 內部機密" required /></div>
+      <div class="form-row">
+        <div class="form-group"><label>位置</label><select name="position"><option value="center" selected>置中斜向</option><option value="tile">全頁平鋪</option><option value="top-left">左上角</option><option value="top-right">右上角</option><option value="bottom-left">左下角</option><option value="bottom-right">右下角</option></select></div>
+        <div class="form-group"><label>旋轉角度</label><input type="number" name="angle" value="-45" /></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>透明度 (0.1~1.0)</label><input type="number" name="opacity" value="0.35" step="0.05" min="0.05" max="1" /></div>
+        <div class="form-group"><label>字體大小</label><input type="number" name="fontsize" value="36" min="10" max="120" /></div>
+      </div>`
+  },
+  {
+    id: "page-numbers",
+    cat: "edit",
+    tag: "[20] EDIT",
+    title: "加入頁碼 (Page Numbers)",
+    desc: "自動於頁首或頁尾加入自訂格式頁碼（如「第 1 頁 / 共 5 頁」）。",
+    endpoint: "/api/page-numbers",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇 PDF 檔案",
+    filename: "numbered.pdf",
+    fields: `
+      <div class="form-row">
+        <div class="form-group"><label>顯示位置</label><select name="position"><option value="bottom-center" selected>頁尾置中</option><option value="bottom-right">頁尾靠右</option><option value="bottom-left">頁尾靠左</option><option value="top-center">頁首置中</option><option value="top-right">頁首靠右</option><option value="top-left">頁首靠左</option></select></div>
+        <div class="form-group"><label>起始頁碼</label><input type="number" name="start_number" value="1" min="1" /></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>頁碼格式（{n} / {total}）</label><input type="text" name="fmt" value="{n} / {total}" /></div>
+        <div class="form-group"><label>字體大小</label><input type="number" name="fontsize" value="11" min="6" max="36" /></div>
+      </div>`
+  },
+  {
+    id: "ocr",
+    cat: "edit",
+    tag: "[21] OFFLINE OCR",
+    title: "離線 OCR 文字辨識",
+    desc: "內建 ONNX 繁中/英文離線辨識引擎，將掃描圖片 PDF 轉成可全文搜尋 PDF 或純文字。",
+    endpoint: "/api/ocr",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇掃描或圖片型 PDF 檔案",
+    filename: "ocr_searchable.pdf",
+    fields: `
+      <div class="form-row">
+        <div class="form-group"><label>輸出類型</label><select name="output_mode"><option value="pdf" selected>可搜尋 PDF（嵌入文字層）</option><option value="text">純文字檔 (.txt)</option></select></div>
+        <div class="form-group"><label>辨識 DPI</label><input type="number" name="dpi" value="180" min="100" max="300" /></div>
+      </div>`
+  },
+  {
+    id: "interactive-edit",
+    cat: "edit",
+    tag: "[22] STUDIO",
+    title: "互動編輯與手繪簽名 (Edit / Sign)",
+    desc: "在畫布上直接新增文字、螢光筆、矩形、畫筆、手繪電子簽名或區域塗黑。",
+    openView: "editor"
+  },
+
+  // --- SECURITY ---
+  {
+    id: "encrypt",
+    cat: "security",
+    tag: "[23] SECURITY",
+    title: "AES-256 加密 (Encrypt)",
+    desc: "採用軍規級 AES-256 演算法為 PDF 加上開啟密碼與列印/複製權限保護。",
+    endpoint: "/api/encrypt",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇要加密的 PDF 檔案",
+    filename: "encrypted_aes256.pdf",
+    fields: `
+      <div class="form-group"><label>設定開啟密碼</label><input type="password" name="password" placeholder="輸入密碼" required /></div>
+      <div class="form-group checkbox-row"><input type="checkbox" name="allow_print" id="allowPrint" checked /><label for="allowPrint">允許列印</label></div>
+      <div class="form-group checkbox-row"><input type="checkbox" name="allow_copy" id="allowCopy" /><label for="allowCopy">允許複製文字</label></div>`
+  },
+  {
+    id: "unlock",
+    cat: "security",
+    tag: "[24] SECURITY",
+    title: "解除密碼保護 (Unlock PDF)",
+    desc: "輸入已知的開啟密碼，於本機記憶體內移除 PDF 加密限制。",
+    endpoint: "/api/unlock",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇已加密的 PDF 檔案",
+    filename: "unlocked.pdf",
+    fields: `<div class="form-group"><label>原始開啟密碼</label><input type="password" name="password" placeholder="輸入原密碼" required /></div>`
+  },
+  {
+    id: "redact",
+    cat: "security",
+    tag: "[25] OPSEC // REDACT",
+    title: "不可逆密文塗黑 & 清除軌跡",
+    desc: "從底層刪除敏感關鍵字物件（非單純蓋黑框）並徹底抹除 Metadata 與 XML。",
+    endpoint: "/api/redact",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇要脫敏的 PDF 檔案",
+    filename: "redacted_sanitized.pdf",
+    fields: `
+      <div class="form-group"><label>敏感關鍵字（多個請用逗號分隔，可留空僅清 Metadata）</label><input type="text" name="keywords" placeholder="例如：機密, 身分證字號, 192.168" /></div>
+      <div class="form-group checkbox-row"><input type="checkbox" name="scrub_metadata" id="scrub" checked /><label for="scrub">同時清除作者、建立時間與隱藏 XML Metadata</label></div>`
+  }
+];
+
+const CONFIG_BY_ID = Object.fromEntries(TOOL_CATALOG.map(t => [t.id, t]));
+
+// ============================================================
+// Session History (100% In-Memory Only)
+// ============================================================
+const sessionHistory = [];
+function addSessionRecord(toolTitle, filename, blob) {
+  const url = URL.createObjectURL(blob);
+  sessionHistory.unshift({
+    toolTitle,
+    filename,
+    sizeKb: (blob.size / 1024).toFixed(1),
+    time: new Date().toLocaleTimeString(),
+    url
+  });
+  renderHistory();
+}
+
+function renderHistory() {
+  document.getElementById("historyCount").textContent = sessionHistory.length;
+  const list = document.getElementById("historyList");
+  if (!sessionHistory.length) {
+    list.innerHTML = `<p style="color:var(--muted);font-size:0.84rem;">尚無處理紀錄。</p>`;
+    return;
+  }
+  list.innerHTML = sessionHistory.map((item, idx) => `
+    <div class="history-item">
+      <div style="font-weight:700;margin-bottom:4px;">${item.toolTitle}</div>
+      <div style="color:var(--muted);margin-bottom:6px;">${item.filename} · ${item.sizeKb} KB · ${item.time}</div>
+      <button class="mini-btn" onclick="downloadHistory(${idx})">重新下載</button>
+    </div>
+  `).join("");
+}
+
+window.downloadHistory = function(idx) {
+  const item = sessionHistory[idx];
+  if (!item) return;
+  const a = document.createElement("a");
+  a.href = item.url;
+  a.download = item.filename;
+  a.click();
+};
+
+document.getElementById("historyToggleBtn").onclick = () =>
+  document.getElementById("historyDrawer").classList.add("open");
+document.getElementById("historyCloseBtn").onclick = () =>
+  document.getElementById("historyDrawer").classList.remove("open");
+document.getElementById("historyClearBtn").onclick = () => {
+  sessionHistory.forEach(i => URL.revokeObjectURL(i.url));
+  sessionHistory.length = 0;
+  renderHistory();
+};
+
+// ============================================================
+// Theme & Navigation
+// ============================================================
+const themeBtn = document.getElementById("themeToggleBtn");
+themeBtn.onclick = () => {
+  document.body.classList.toggle("light-theme");
+  themeBtn.textContent = document.body.classList.contains("light-theme") ? "🌙 深色" : "☀ 淺色";
+};
+
+function switchView(viewName) {
+  document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.view === viewName));
+  document.querySelectorAll(".view-section").forEach(s => s.classList.toggle("active", s.id === `view-${viewName}`));
+}
+
+document.querySelectorAll(".nav-tab").forEach(btn => {
+  btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
+// ============================================================
+// Tools Grid, Category Filter & Search
+// ============================================================
+let activeCat = "all";
+const toolGrid = document.getElementById("toolGrid");
+const toolSearch = document.getElementById("toolSearch");
+
+function renderToolGrid() {
+  const q = toolSearch.value.trim().toLowerCase();
+  const filtered = TOOL_CATALOG.filter(t => {
+    const matchCat = activeCat === "all" || t.cat === activeCat;
+    const matchQ = !q || t.title.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+  toolGrid.innerHTML = filtered.map(t => `
+    <div class="tool-card" data-tool="${t.id}" onclick="openTool('${t.id}')">
+      <div class="tool-tag"><span>${t.tag}</span></div>
+      <h3>${t.title}</h3>
+      <p>${t.desc}</p>
+    </div>
+  `).join("");
+}
+
+document.querySelectorAll(".cat-pill").forEach(pill => {
+  pill.addEventListener("click", () => {
+    activeCat = pill.dataset.cat;
+    document.querySelectorAll(".cat-pill").forEach(p => p.classList.toggle("active", p === pill));
+    renderToolGrid();
+  });
+});
+toolSearch.addEventListener("input", renderToolGrid);
+renderToolGrid();
+renderHistory();
+
+// ============================================================
+// Standard Tool Modal Execution
+// ============================================================
+let currentTool = "";
+const modal = document.getElementById("modal");
+const modalTitle = document.getElementById("modalTitle");
+const fileInput = document.getElementById("fileInput");
+const fileLabel = document.getElementById("fileLabel");
+const extraFields = document.getElementById("extraFields");
+const statusMsg = document.getElementById("statusMsg");
+const submitBtn = document.getElementById("submitBtn");
+
+window.openTool = function(toolId) {
+  const cfg = CONFIG_BY_ID[toolId];
+  if (!cfg) return;
+  if (cfg.openView) {
+    switchView(cfg.openView);
+    return;
+  }
+  currentTool = toolId;
+  modalTitle.textContent = cfg.title;
+  fileLabel.textContent = cfg.label;
+  fileInput.multiple = Boolean(cfg.multiple);
+  fileInput.accept = cfg.accept || ".pdf";
+  fileInput.value = "";
+  extraFields.innerHTML = cfg.fields || "";
+  statusMsg.textContent = "";
+  modal.classList.add("active");
+};
+
+window.closeModal = function() {
+  modal.classList.remove("active");
+};
+
+async function parseErrorResponse(res) {
+  let errMsg = "處理失敗";
+  try {
+    const err = await res.json();
+    if (typeof err.detail === "string") errMsg = err.detail;
+    else if (err.detail) errMsg = JSON.stringify(err.detail);
+  } catch (_) {
+    errMsg = `HTTP ${res.status}`;
+  }
+  return errMsg;
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.getElementById("toolForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const cfg = CONFIG_BY_ID[currentTool];
+  const formData = new FormData();
+
+  if (cfg.multiple) {
+    for (const f of fileInput.files) formData.append("files", f);
+  } else {
+    formData.append("file", fileInput.files[0]);
+  }
+
+  let outFilename = cfg.filename;
+  extraFields.querySelectorAll("input, select").forEach(inp => {
+    if (inp.type === "checkbox") formData.append(inp.name, inp.checked);
+    else {
+      formData.append(inp.name, inp.value);
+      if (currentTool === "ocr" && inp.name === "output_mode" && inp.value === "text") {
+        outFilename = "ocr_extracted.txt";
+      }
+    }
+  });
+
+  submitBtn.disabled = true;
+  statusMsg.style.color = "var(--accent)";
+  statusMsg.textContent = "⏳ 正在本地記憶體處理中...";
+
+  try {
+    const res = await fetch(cfg.endpoint, { method: "POST", body: formData });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+
+    const blob = await res.blob();
+    triggerDownload(blob, outFilename);
+    addSessionRecord(cfg.title, outFilename, blob);
+
+    let extraInfo = "";
+    const origSize = Number(res.headers.get("X-Original-Size") || 0);
+    const compSize = Number(res.headers.get("X-Compressed-Size") || 0);
+    if (origSize > 0 && compSize > 0) {
+      const saved = (((origSize - compSize) / origSize) * 100).toFixed(1);
+      extraInfo = `（${(origSize / 1024).toFixed(1)}KB → ${(compSize / 1024).toFixed(1)}KB，節省 ${saved}%）`;
+    }
+
+    statusMsg.style.color = "var(--green)";
+    statusMsg.textContent = "✅ 處理完成！檔案已自動下載。" + extraInfo;
+  } catch (err) {
+    statusMsg.style.color = "var(--red)";
+    statusMsg.textContent = "❌ 錯誤：" + err.message;
+  } finally {
+    submitBtn.disabled = false;
+  }
+});
+
+// ============================================================
+// VIEW 2: MULTI-TAB PDF READER
+// ============================================================
+const readerDocs = []; // [{id, name, file, pageCount, curPage, zoom, hits}]
+let activeReaderId = null;
+
+async function openReaderFiles(fileList) {
+  for (const file of fileList) {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("include_thumbnails", "false");
+    const res = await fetch("/api/inspect", { method: "POST", body: fd });
+    if (!res.ok) continue;
+    const info = await res.json();
+    const docObj = {
+      id: Date.now() + Math.random(),
+      name: file.name,
+      file,
+      pageCount: info.page_count,
+      curPage: 1,
+      zoom: 1.5,
+      hits: []
+    };
+    readerDocs.push(docObj);
+    activeReaderId = docObj.id;
+  }
+  renderReaderTabs();
+  renderReaderCurrentPage();
+}
+
+function getActiveReaderDoc() {
+  return readerDocs.find(d => d.id === activeReaderId) || null;
+}
+
+function renderReaderTabs() {
+  const strip = document.getElementById("readerTabs");
+  strip.innerHTML = readerDocs.map(d => `
+    <div class="doc-tab ${d.id === activeReaderId ? "active" : ""}" onclick="selectReaderTab(${d.id})">
+      <span>📄 ${d.name} (${d.pageCount}頁)</span>
+      <span onclick="closeReaderTab(event, ${d.id})" style="opacity:0.7;">&times;</span>
+    </div>
+  `).join("");
+}
+
+window.selectReaderTab = function(id) {
+  activeReaderId = id;
+  renderReaderTabs();
+  renderReaderCurrentPage();
+};
+
+window.closeReaderTab = function(ev, id) {
+  ev.stopPropagation();
+  const idx = readerDocs.findIndex(d => d.id === id);
+  if (idx >= 0) readerDocs.splice(idx, 1);
+  activeReaderId = readerDocs.length ? readerDocs[0].id : null;
+  renderReaderTabs();
+  renderReaderCurrentPage();
+};
+
+async function renderReaderCurrentPage() {
+  const doc = getActiveReaderDoc();
+  const stage = document.getElementById("readerStage");
+  const hasDoc = Boolean(doc);
+  ["readerPrevBtn", "readerNextBtn", "readerZoomInBtn", "readerZoomOutBtn", "readerSearchBtn", "readerPrintBtn"].forEach(id => {
+    document.getElementById(id).disabled = !hasDoc;
+  });
+  if (!doc) {
+    document.getElementById("readerPageIndicator").textContent = "0 / 0";
+    stage.innerHTML = `<p style="color:var(--muted);align-self:center;">請點擊上方「開啟 PDF 分頁」載入本機 PDF 檔案。</p>`;
+    return;
+  }
+  document.getElementById("readerPageIndicator").textContent = `${doc.curPage} / ${doc.pageCount}`;
+  document.getElementById("readerZoomLabel").textContent = `${Math.round(doc.zoom * 100)}%`;
+
+  const fd = new FormData();
+  fd.append("file", doc.file);
+  fd.append("page", String(doc.curPage));
+  fd.append("zoom", String(doc.zoom));
+  const res = await fetch("/api/render-page", { method: "POST", body: fd });
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const imgUrl = URL.createObjectURL(blob);
+
+  const pageHit = doc.hits.find(h => h.page === doc.curPage);
+  const hitOverlays = pageHit
+    ? pageHit.rects.map(([x0, y0, x1, y1]) =>
+        `<div class="search-hit-box" style="left:${x0*100}%;top:${y0*100}%;width:${(x1-x0)*100}%;height:${(y1-y0)*100}%;"></div>`
+      ).join("")
+    : "";
+
+  stage.innerHTML = `
+    <div class="page-canvas-box">
+      <img id="readerRenderedImg" src="${imgUrl}" alt="Page ${doc.curPage}" />
+      ${hitOverlays}
+    </div>`;
+}
+
+document.getElementById("readerFileInput").addEventListener("change", (e) => {
+  if (e.target.files.length) openReaderFiles(e.target.files);
+});
+document.getElementById("readerPrevBtn").onclick = () => {
+  const d = getActiveReaderDoc();
+  if (d && d.curPage > 1) { d.curPage--; renderReaderCurrentPage(); }
+};
+document.getElementById("readerNextBtn").onclick = () => {
+  const d = getActiveReaderDoc();
+  if (d && d.curPage < d.pageCount) { d.curPage++; renderReaderCurrentPage(); }
+};
+document.getElementById("readerZoomInBtn").onclick = () => {
+  const d = getActiveReaderDoc();
+  if (d && d.zoom < 3.0) { d.zoom = +(d.zoom + 0.25).toFixed(2); renderReaderCurrentPage(); }
+};
+document.getElementById("readerZoomOutBtn").onclick = () => {
+  const d = getActiveReaderDoc();
+  if (d && d.zoom > 0.5) { d.zoom = +(d.zoom - 0.25).toFixed(2); renderReaderCurrentPage(); }
+};
+document.getElementById("readerSearchBtn").onclick = async () => {
+  const d = getActiveReaderDoc();
+  const q = document.getElementById("readerSearchInput").value.trim();
+  const stat = document.getElementById("readerSearchStat");
+  if (!d || !q) return;
+  const fd = new FormData();
+  fd.append("file", d.file);
+  fd.append("query", q);
+  const res = await fetch("/api/search-text", { method: "POST", body: fd });
+  if (!res.ok) return;
+  const data = await res.json();
+  d.hits = data.hits || [];
+  const totalMatches = d.hits.reduce((acc, h) => acc + h.count, 0);
+  stat.textContent = totalMatches ? `找到 ${totalMatches} 處命中（${d.hits.length} 頁）` : "無符合結果";
+  if (d.hits.length) d.curPage = d.hits[0].page;
+  renderReaderCurrentPage();
+};
+document.getElementById("readerPrintBtn").onclick = () => {
+  const img = document.getElementById("readerRenderedImg");
+  if (!img) return;
+  const win = window.open("", "_blank");
+  win.document.write(`<img src="${img.src}" style="width:100%;" onload="window.print();window.close();" />`);
+  win.document.close();
+};
+
+// ============================================================
+// VIEW 3: VISUAL ORGANIZER
+// ============================================================
+let orgFile = null;
+let orgItems = []; // [{uid, page, rotate, thumbnail}]
+let dragSrcIdx = null;
+
+document.getElementById("orgFileInput").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  orgFile = f;
+  const st = document.getElementById("orgStatus");
+  st.style.color = "var(--accent)";
+  st.textContent = "⏳ 正在純記憶體載入頁面縮圖...";
+  const fd = new FormData();
+  fd.append("file", f);
+  fd.append("include_thumbnails", "true");
+  fd.append("thumb_width", "200");
+  try {
+    const res = await fetch("/api/inspect", { method: "POST", body: fd });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+    const data = await res.json();
+    orgItems = data.pages.map((p, idx) => ({
+      uid: idx + "_" + Date.now(),
+      page: p.page,
+      rotate: 0,
+      thumbnail: p.thumbnail
+    }));
+    renderOrgGrid();
+    document.getElementById("orgExportBtn").disabled = false;
+    st.style.color = "var(--green)";
+    st.textContent = `已載入 ${orgItems.length} 頁，拖曳卡片即可調整順序。`;
+  } catch (err) {
+    st.style.color = "var(--red)";
+    st.textContent = "❌ 錯誤：" + err.message;
+  }
+});
+
+function renderOrgGrid() {
+  const grid = document.getElementById("orgThumbGrid");
+  grid.innerHTML = orgItems.map((item, idx) => `
+    <div class="thumb-card" draggable="true" data-idx="${idx}">
+      <img src="${item.thumbnail}" style="transform:rotate(${item.rotate}deg);" alt="Page ${item.page}" />
+      <div class="thumb-meta">順序 #${idx + 1}（原第 ${item.page} 頁${item.rotate ? ` · 轉${item.rotate}°` : ""}）</div>
+      <div class="thumb-actions">
+        <button class="mini-btn" onclick="orgRotate(${idx})">↻ 旋轉</button>
+        <button class="mini-btn" onclick="orgDup(${idx})">＋ 複製</button>
+        <button class="mini-btn" onclick="orgDel(${idx})" style="color:var(--red);">✕ 刪除</button>
+      </div>
+    </div>
+  `).join("");
+
+  grid.querySelectorAll(".thumb-card").forEach(card => {
+    card.addEventListener("dragstart", () => {
+      dragSrcIdx = Number(card.dataset.idx);
+      card.classList.add("dragging");
+    });
+    card.addEventListener("dragend", () => card.classList.remove("dragging"));
+    card.addEventListener("dragover", e => e.preventDefault());
+    card.addEventListener("drop", e => {
+      e.preventDefault();
+      const targetIdx = Number(card.dataset.idx);
+      if (dragSrcIdx === null || dragSrcIdx === targetIdx) return;
+      const [moved] = orgItems.splice(dragSrcIdx, 1);
+      orgItems.splice(targetIdx, 0, moved);
+      dragSrcIdx = null;
+      renderOrgGrid();
+    });
+  });
+}
+
+window.orgRotate = (idx) => { orgItems[idx].rotate = (orgItems[idx].rotate + 90) % 360; renderOrgGrid(); };
+window.orgDup = (idx) => {
+  const src = orgItems[idx];
+  orgItems.splice(idx + 1, 0, { ...src, uid: Date.now() + "_" + Math.random() });
+  renderOrgGrid();
+};
+window.orgDel = (idx) => {
+  if (orgItems.length <= 1) return alert("至少須保留 1 頁");
+  orgItems.splice(idx, 1);
+  renderOrgGrid();
+};
+
+document.getElementById("orgExportBtn").onclick = async () => {
+  if (!orgFile || !orgItems.length) return;
+  const st = document.getElementById("orgStatus");
+  st.style.color = "var(--accent)";
+  st.textContent = "⏳ 正在重排並輸出 PDF...";
+  const fd = new FormData();
+  fd.append("file", orgFile);
+  fd.append("page_ops_json", JSON.stringify(orgItems.map(i => ({ page: i.page, rotate: i.rotate }))));
+  try {
+    const res = await fetch("/api/organize", { method: "POST", body: fd });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+    const blob = await res.blob();
+    triggerDownload(blob, "organized.pdf");
+    addSessionRecord("視覺化頁面重排", "organized.pdf", blob);
+    st.style.color = "var(--green)";
+    st.textContent = "✅ 重排完成！organized.pdf 已自動下載。";
+  } catch (err) {
+    st.style.color = "var(--red)";
+    st.textContent = "❌ 錯誤：" + err.message;
+  }
+};
+
+// ============================================================
+// VIEW 4: INTERACTIVE EDITOR & SIGNATURE PAD
+// ============================================================
+let editorFile = null;
+let editorPageCount = 0;
+let editorCurPage = 1;
+let editorTool = "text";
+let editorAnnotations = []; // [{page, type, ...}]
+let pendingSignatureB64 = null;
+
+// Signature Pad Canvas
+const sigCanvas = document.getElementById("sigCanvas");
+const sigCtx = sigCanvas.getContext("2d");
+let sigDrawing = false;
+sigCtx.lineWidth = 3;
+sigCtx.lineCap = "round";
+sigCtx.strokeStyle = "#0f172a";
+
+function getCanvasPos(canvas, e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * (canvas.width / r.width), (e.clientY - r.top) * (canvas.height / r.height)];
+}
+sigCanvas.addEventListener("pointerdown", e => {
+  sigDrawing = true;
+  const [x, y] = getCanvasPos(sigCanvas, e);
+  sigCtx.beginPath();
+  sigCtx.moveTo(x, y);
+});
+sigCanvas.addEventListener("pointermove", e => {
+  if (!sigDrawing) return;
+  const [x, y] = getCanvasPos(sigCanvas, e);
+  sigCtx.lineTo(x, y);
+  sigCtx.stroke();
+});
+window.addEventListener("pointerup", () => { sigDrawing = false; });
+
+document.getElementById("sigClearBtn").onclick = () => sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+document.getElementById("sigUseBtn").onclick = () => {
+  pendingSignatureB64 = sigCanvas.toDataURL("image/png");
+  document.getElementById("sigDrawer").style.display = "none";
+  const st = document.getElementById("editorStatus");
+  st.style.color = "var(--green)";
+  st.textContent = "簽名已就緒！請在下方 PDF 頁面點擊或拖曳框出簽名放置位置。";
+};
+
+document.querySelectorAll("[data-etool]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    editorTool = btn.dataset.etool;
+    document.querySelectorAll("[data-etool]").forEach(b => b.classList.toggle("active", b === btn));
+    document.getElementById("sigDrawer").style.display = editorTool === "signature" ? "block" : "none";
+  });
+});
+
+document.getElementById("editorFileInput").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  editorFile = f;
+  editorAnnotations = [];
+  editorCurPage = 1;
+  const fd = new FormData();
+  fd.append("file", f);
+  fd.append("include_thumbnails", "false");
+  const res = await fetch("/api/inspect", { method: "POST", body: fd });
+  if (!res.ok) return;
+  const info = await res.json();
+  editorPageCount = info.page_count;
+  ["editorSaveBtn", "editorPrevBtn", "editorNextBtn", "editorUndoBtn", "editorClearBtn"].forEach(id => {
+    document.getElementById(id).disabled = false;
+  });
+  renderEditorPage();
+});
+
+async function renderEditorPage() {
+  if (!editorFile) return;
+  document.getElementById("editorPageLabel").textContent = `${editorCurPage} / ${editorPageCount}`;
+  const fd = new FormData();
+  fd.append("file", editorFile);
+  fd.append("page", String(editorCurPage));
+  fd.append("zoom", "1.5");
+  const res = await fetch("/api/render-page", { method: "POST", body: fd });
+  if (!res.ok) return;
+  const url = URL.createObjectURL(await res.blob());
+  const stage = document.getElementById("editorStage");
+  stage.innerHTML = `
+    <div class="page-canvas-box" id="editorCanvasBox">
+      <img id="editorBgImg" src="${url}" alt="Editor Page" />
+      <canvas id="editorOverlay" class="overlay-canvas"></canvas>
+    </div>`;
+
+  const img = document.getElementById("editorBgImg");
+  img.onload = () => {
+    const ov = document.getElementById("editorOverlay");
+    ov.width = img.naturalWidth;
+    ov.height = img.naturalHeight;
+    bindEditorCanvasEvents(ov);
+    redrawEditorOverlay();
+  };
+}
+
+function bindEditorCanvasEvents(ov) {
+  let drawing = false;
+  let startPt = null;
+  let freePts = [];
+
+  ov.addEventListener("pointerdown", e => {
+    const r = ov.getBoundingClientRect();
+    const nx = (e.clientX - r.left) / r.width;
+    const ny = (e.clientY - r.top) / r.height;
+    const color = document.getElementById("editorColor").value;
+    const size = Number(document.getElementById("editorSize").value || 18);
+
+    if (editorTool === "text") {
+      const txt = prompt("請輸入要加入的文字（支援中英文）：");
+      if (txt && txt.trim()) {
+        editorAnnotations.push({ page: editorCurPage, type: "text", x: nx, y: ny, text: txt.trim(), fontsize: size, color });
+        redrawEditorOverlay();
+      }
+      return;
+    }
+
+    if (editorTool === "signature") {
+      if (!pendingSignatureB64) {
+        document.getElementById("sigDrawer").style.display = "block";
+        return;
+      }
+      editorAnnotations.push({
+        page: editorCurPage,
+        type: "signature",
+        x: Math.max(0, nx - 0.12),
+        y: Math.max(0, ny - 0.04),
+        w: 0.25,
+        h: 0.08,
+        image_b64: pendingSignatureB64
+      });
+      redrawEditorOverlay();
+      return;
+    }
+
+    drawing = true;
+    startPt = [nx, ny];
+    freePts = [[nx, ny]];
+  });
+
+  ov.addEventListener("pointermove", e => {
+    if (!drawing) return;
+    const r = ov.getBoundingClientRect();
+    const nx = (e.clientX - r.left) / r.width;
+    const ny = (e.clientY - r.top) / r.height;
+    if (editorTool === "draw") {
+      freePts.push([nx, ny]);
+      redrawEditorOverlay({ tempDraw: freePts });
+    } else {
+      redrawEditorOverlay({
+        tempRect: {
+          x: Math.min(startPt[0], nx),
+          y: Math.min(startPt[1], ny),
+          w: Math.abs(nx - startPt[0]),
+          h: Math.abs(ny - startPt[1])
+        }
+      });
+    }
+  });
+
+  ov.addEventListener("pointerup", e => {
+    if (!drawing) return;
+    drawing = false;
+    const r = ov.getBoundingClientRect();
+    const nx = (e.clientX - r.left) / r.width;
+    const ny = (e.clientY - r.top) / r.height;
+    const color = document.getElementById("editorColor").value;
+    const size = Number(document.getElementById("editorSize").value || 18);
+
+    if (editorTool === "draw" && freePts.length > 1) {
+      editorAnnotations.push({ page: editorCurPage, type: "draw", points: freePts, color, width: Math.max(1.5, size / 6) });
+    } else if (["highlight", "rect", "redact_rect"].includes(editorTool)) {
+      const w = Math.abs(nx - startPt[0]);
+      const h = Math.abs(ny - startPt[1]);
+      if (w > 0.005 && h > 0.005) {
+        editorAnnotations.push({
+          page: editorCurPage,
+          type: editorTool,
+          x: Math.min(startPt[0], nx),
+          y: Math.min(startPt[1], ny),
+          w,
+          h,
+          color: editorTool === "highlight" ? "#facc15" : color,
+          width: 2.5
+        });
+      }
+    }
+    redrawEditorOverlay();
+  });
+}
+
+function redrawEditorOverlay(preview = {}) {
+  const ov = document.getElementById("editorOverlay");
+  if (!ov) return;
+  const ctx = ov.getContext("2d");
+  const W = ov.width, H = ov.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const pageAnns = editorAnnotations.filter(a => a.page === editorCurPage);
+  for (const a of pageAnns) {
+    if (a.type === "text") {
+      ctx.fillStyle = a.color || "#000";
+      ctx.font = `${Math.round((a.fontsize || 16) * 1.5)}px sans-serif`;
+      ctx.fillText(a.text, a.x * W, (a.y * H) + (a.fontsize || 16) * 1.5);
+    } else if (a.type === "highlight") {
+      ctx.fillStyle = "rgba(250, 204, 21, 0.42)";
+      ctx.fillRect(a.x * W, a.y * H, a.w * W, a.h * H);
+    } else if (a.type === "rect") {
+      ctx.strokeStyle = a.color || "#ef4444";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(a.x * W, a.y * H, a.w * W, a.h * H);
+    } else if (a.type === "redact_rect") {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(a.x * W, a.y * H, a.w * W, a.h * H);
+    } else if (a.type === "draw" && a.points.length > 1) {
+      ctx.strokeStyle = a.color || "#000";
+      ctx.lineWidth = (a.width || 2.5) * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(a.points[0][0] * W, a.points[0][1] * H);
+      for (const [px, py] of a.points.slice(1)) ctx.lineTo(px * W, py * H);
+      ctx.stroke();
+    } else if (a.type === "signature") {
+      const im = new Image();
+      im.src = a.image_b64;
+      im.onload = () => ctx.drawImage(im, a.x * W, a.y * H, a.w * W, a.h * H);
+      if (im.complete) ctx.drawImage(im, a.x * W, a.y * H, a.w * W, a.h * H);
+    }
+  }
+
+  if (preview.tempRect) {
+    const tr = preview.tempRect;
+    ctx.strokeStyle = "#00e5ff";
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tr.x * W, tr.y * H, tr.w * W, tr.h * H);
+    ctx.setLineDash([]);
+  }
+  if (preview.tempDraw && preview.tempDraw.length > 1) {
+    ctx.strokeStyle = document.getElementById("editorColor").value;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(preview.tempDraw[0][0] * W, preview.tempDraw[0][1] * H);
+    for (const [px, py] of preview.tempDraw.slice(1)) ctx.lineTo(px * W, py * H);
+    ctx.stroke();
+  }
+}
+
+document.getElementById("editorPrevBtn").onclick = () => { if (editorCurPage > 1) { editorCurPage--; renderEditorPage(); } };
+document.getElementById("editorNextBtn").onclick = () => { if (editorCurPage < editorPageCount) { editorCurPage++; renderEditorPage(); } };
+document.getElementById("editorUndoBtn").onclick = () => { editorAnnotations.pop(); redrawEditorOverlay(); };
+document.getElementById("editorClearBtn").onclick = () => {
+  editorAnnotations = editorAnnotations.filter(a => a.page !== editorCurPage);
+  redrawEditorOverlay();
+};
+
+document.getElementById("editorSaveBtn").onclick = async () => {
+  const st = document.getElementById("editorStatus");
+  if (!editorFile || !editorAnnotations.length) {
+    st.style.color = "var(--amber)";
+    st.textContent = "請先在頁面上新增至少一項標註、簽名或塗黑。";
+    return;
+  }
+  st.style.color = "var(--accent)";
+  st.textContent = "⏳ 正在永久寫入標註與簽名...";
+  const fd = new FormData();
+  fd.append("file", editorFile);
+  fd.append("annotations_json", JSON.stringify(editorAnnotations));
+  try {
+    const res = await fetch("/api/edit", { method: "POST", body: fd });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+    const blob = await res.blob();
+    triggerDownload(blob, "edited_signed.pdf");
+    addSessionRecord("互動編輯 & 簽名", "edited_signed.pdf", blob);
+    st.style.color = "var(--green)";
+    st.textContent = "✅ 編輯完成！edited_signed.pdf 已自動下載。";
+  } catch (err) {
+    st.style.color = "var(--red)";
+    st.textContent = "❌ 錯誤：" + err.message;
+  }
+};
+
+// ============================================================
+// VIEW 5: COMPARE PDF
+// ============================================================
+document.getElementById("compareForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fA = document.getElementById("compareFileA").files[0];
+  const fB = document.getElementById("compareFileB").files[0];
+  const st = document.getElementById("compareStatus");
+  const out = document.getElementById("compareResults");
+  if (!fA || !fB) return;
+
+  st.style.color = "var(--accent)";
+  st.textContent = "⏳ 正在逐頁執行文字與視覺像素比對...";
+  out.innerHTML = "";
+  const fd = new FormData();
+  fd.append("file_a", fA);
+  fd.append("file_b", fB);
+
+  try {
+    const res = await fetch("/api/compare", { method: "POST", body: fd });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+    const data = await res.json();
+    st.style.color = data.identical ? "var(--green)" : "var(--amber)";
+    st.textContent = data.identical
+      ? `✅ 兩份檔案完全一致（共 ${data.pages_a} 頁）。`
+      : `⚠ 偵測到差異：A 共 ${data.pages_a} 頁 / B 共 ${data.pages_b} 頁（文字新增 ${data.total_added_lines} 行、刪除 ${data.total_removed_lines} 行）。`;
+
+    out.innerHTML = data.pages.map(p => `
+      <div class="compare-page-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>第 ${p.page} 頁</strong>
+          <span style="font-family:monospace;color:${p.has_diff ? "var(--red)" : "var(--green)"};">
+            ${p.has_diff ? `像素差異 ${p.diff_percent}% · +${p.added_lines} / -${p.removed_lines} 行` : "無差異"}
+          </span>
+        </div>
+        <div class="compare-imgs">
+          <figure><figcaption>原始版本 (A)</figcaption><img src="${p.img_a}" /></figure>
+          <figure><figcaption>修訂版本 (B)</figcaption><img src="${p.img_b}" /></figure>
+          <figure><figcaption>紅色差異標記</figcaption><img src="${p.img_diff}" /></figure>
+        </div>
+        ${p.text_diff ? `<pre class="diff-pre">${p.text_diff.replace(/</g, "&lt;")}</pre>` : ""}
+      </div>
+    `).join("");
+  } catch (err) {
+    st.style.color = "var(--red)";
+    st.textContent = "❌ 錯誤：" + err.message;
+  }
+});
+
+// ============================================================
+// VIEW 6: CHAINED TASKS PIPELINE
+// ============================================================
+const pipelineSteps = [];
+
+const PIPELINE_DEFAULTS = {
+  rotate: { label: "旋轉頁面", params: { angle: 90, page_range: "all" } },
+  compress: { label: "壓縮 PDF", params: { level: "medium" } },
+  page_numbers: { label: "加入頁碼", params: { position: "bottom-center", fmt: "{n} / {total}" } },
+  watermark: { label: "加上浮水印", params: { text: "CONFIDENTIAL", opacity: 0.35, angle: -45 } },
+  redact: { label: "密文塗黑 & 清軌跡", params: { keywords: "", scrub_metadata: true } },
+  remove_pages: { label: "刪除頁面", params: { page_range: "1" } },
+  encrypt: { label: "AES-256 加密", params: { password: "" } }
+};
+
+function renderPipelineSteps() {
+  const list = document.getElementById("pipelineStepList");
+  if (!pipelineSteps.length) {
+    list.innerHTML = `<p style="color:var(--muted);font-size:0.86rem;">尚未加入步驟，請從上方選單新增至少 1 個處理動作。</p>`;
+    return;
+  }
+  list.innerHTML = pipelineSteps.map((s, idx) => {
+    let controls = "";
+    if (s.op === "rotate") {
+      controls = `角度 <input type="number" value="${s.params.angle}" onchange="updatePipeParam(${idx},'angle',Number(this.value))" style="width:80px;" /> 頁碼 <input type="text" value="${s.params.page_range}" onchange="updatePipeParam(${idx},'page_range',this.value)" style="width:90px;" />`;
+    } else if (s.op === "compress") {
+      controls = `等級 <select onchange="updatePipeParam(${idx},'level',this.value)" style="width:120px;"><option value="low" ${s.params.level==="low"?"selected":""}>low</option><option value="medium" ${s.params.level==="medium"?"selected":""}>medium</option><option value="high" ${s.params.level==="high"?"selected":""}>high</option></select>`;
+    } else if (s.op === "page_numbers") {
+      controls = `格式 <input type="text" value="${s.params.fmt}" onchange="updatePipeParam(${idx},'fmt',this.value)" style="width:140px;" />`;
+    } else if (s.op === "watermark") {
+      controls = `文字 <input type="text" value="${s.params.text}" onchange="updatePipeParam(${idx},'text',this.value)" style="width:180px;" />`;
+    } else if (s.op === "redact") {
+      controls = `關鍵字 <input type="text" value="${s.params.keywords}" placeholder="逗號分隔" onchange="updatePipeParam(${idx},'keywords',this.value)" style="width:180px;" />`;
+    } else if (s.op === "remove_pages") {
+      controls = `頁碼 <input type="text" value="${s.params.page_range}" onchange="updatePipeParam(${idx},'page_range',this.value)" style="width:100px;" />`;
+    } else if (s.op === "encrypt") {
+      controls = `密碼 <input type="password" value="${s.params.password}" placeholder="設定密碼" onchange="updatePipeParam(${idx},'password',this.value)" style="width:140px;" />`;
+    }
+    return `
+      <div class="pipeline-step">
+        <div><strong>#${idx + 1} ${PIPELINE_DEFAULTS[s.op].label}</strong></div>
+        <div class="toolbar">${controls} <button class="mini-btn" style="color:var(--red);" onclick="removePipeStep(${idx})">移除</button></div>
+      </div>`;
+  }).join("");
+}
+
+window.updatePipeParam = (idx, key, val) => { pipelineSteps[idx].params[key] = val; };
+window.removePipeStep = (idx) => { pipelineSteps.splice(idx, 1); renderPipelineSteps(); };
+
+document.getElementById("pipelineAddStepBtn").onclick = () => {
+  const op = document.getElementById("pipelineOpSelect").value;
+  pipelineSteps.push({ op, params: { ...PIPELINE_DEFAULTS[op].params } });
+  renderPipelineSteps();
+};
+
+document.getElementById("pipelineRunBtn").onclick = async () => {
+  const f = document.getElementById("pipelineFileInput").files[0];
+  const st = document.getElementById("pipelineStatus");
+  if (!f) { st.style.color = "var(--red)"; st.textContent = "❌ 請先選擇 PDF 檔案"; return; }
+  if (!pipelineSteps.length) { st.style.color = "var(--red)"; st.textContent = "❌ 請至少加入 1 個步驟"; return; }
+
+  st.style.color = "var(--accent)";
+  st.textContent = `⏳ 正在依序執行 ${pipelineSteps.length} 個純記憶體步驟...`;
+  const fd = new FormData();
+  fd.append("file", f);
+  fd.append("steps_json", JSON.stringify(pipelineSteps));
+  try {
+    const res = await fetch("/api/pipeline", { method: "POST", body: fd });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+    const blob = await res.blob();
+    triggerDownload(blob, "chained_output.pdf");
+    addSessionRecord(`串聯任務 (${pipelineSteps.length} 步)`, "chained_output.pdf", blob);
+    st.style.color = "var(--green)";
+    st.textContent = "✅ 串聯任務全部完成！chained_output.pdf 已自動下載。";
+  } catch (err) {
+    st.style.color = "var(--red)";
+    st.textContent = "❌ 錯誤：" + err.message;
+  }
+};
+
+renderPipelineSteps();

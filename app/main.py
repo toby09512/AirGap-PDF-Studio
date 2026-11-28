@@ -1,18 +1,58 @@
+import json
 from pathlib import Path
-from typing import List
+from typing import List, Optional
+
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from app.core.ocr_engine import ocr_pdf
+from app.core.office_engine import (
+    excel_to_pdf,
+    pdf_to_excel,
+    pdf_to_pdfa,
+    pdf_to_pptx,
+    pdf_to_word,
+    pptx_to_pdf,
+    word_to_pdf,
+)
 from app.core.pdf_engine import (
+    add_page_numbers,
     add_watermark,
+    compress_pdf,
     encrypt_pdf,
+    images_to_pdf,
     merge_pdfs,
+    organize_pdf,
+    pdf_to_images_zip,
     pdf_to_markdown,
     redact_and_sanitize_pdf,
+    remove_pages,
+    repair_pdf,
+    rotate_pdf,
+    run_pipeline,
     split_pdf,
+    split_pdf_to_zip,
+    unlock_pdf,
+)
+from app.core.visual_engine import (
+    apply_annotations,
+    compare_pdfs,
+    get_pdf_info,
+    render_page_png,
+    search_pdf_text,
 )
 
-app = FastAPI(title="AirGap-PDF-Studio", version="1.0.0")
+app = FastAPI(title="AirGap-PDF-Studio", version="2.0.0")
 BASE_DIR = Path(__file__).resolve().parent
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+
+def _pdf_response(content: bytes, filename: str, extra_headers: dict[str, str] | None = None) -> Response:
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    if extra_headers:
+        headers.update(extra_headers)
+    return Response(content=content, media_type="application/pdf", headers=headers)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -21,6 +61,9 @@ async def serve_home():
     return index_path.read_text(encoding="utf-8")
 
 
+# ==========================
+# Phase 1: Organize & Core
+# ==========================
 @app.post("/api/merge")
 async def api_merge(files: List[UploadFile] = File(...)):
     if len(files) < 2:
@@ -28,11 +71,7 @@ async def api_merge(files: List[UploadFile] = File(...)):
     try:
         pdf_bytes_list = [await f.read() for f in files]
         result = merge_pdfs(pdf_bytes_list)
-        return Response(
-            content=result,
-            media_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="merged.pdf"'},
-        )
+        return _pdf_response(result, "merged.pdf")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -43,10 +82,21 @@ async def api_merge(files: List[UploadFile] = File(...)):
 async def api_split(file: UploadFile = File(...), page_range: str = Form(...)):
     try:
         result = split_pdf(await file.read(), page_range)
+        return _pdf_response(result, "split.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/split-zip")
+async def api_split_zip(file: UploadFile = File(...), chunk_size: int = Form(1)):
+    try:
+        result = split_pdf_to_zip(await file.read(), chunk_size=chunk_size)
         return Response(
             content=result,
-            media_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="split.pdf"'},
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="split_pages.zip"'},
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -54,17 +104,100 @@ async def api_split(file: UploadFile = File(...), page_range: str = Form(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/api/remove-pages")
+async def api_remove_pages(file: UploadFile = File(...), page_range: str = Form(...)):
+    try:
+        result = remove_pages(await file.read(), page_range)
+        return _pdf_response(result, "removed_pages.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/rotate")
+async def api_rotate(
+    file: UploadFile = File(...),
+    angle: int = Form(90),
+    page_range: str = Form("all"),
+):
+    try:
+        result = rotate_pdf(await file.read(), angle=angle, page_range=page_range)
+        return _pdf_response(result, "rotated.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/organize")
+async def api_organize(file: UploadFile = File(...), page_ops_json: str = Form(...)):
+    try:
+        page_ops = json.loads(page_ops_json)
+        if not isinstance(page_ops, list):
+            raise ValueError("頁面設定格式錯誤")
+        result = organize_pdf(await file.read(), page_ops)
+        return _pdf_response(result, "organized.pdf")
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/page-numbers")
+async def api_page_numbers(
+    file: UploadFile = File(...),
+    position: str = Form("bottom-center"),
+    start_number: int = Form(1),
+    fmt: str = Form("{n} / {total}"),
+    fontsize: int = Form(11),
+):
+    try:
+        result = add_page_numbers(
+            await file.read(),
+            position=position,
+            start_number=start_number,
+            fmt=fmt,
+            fontsize=fontsize,
+        )
+        return _pdf_response(result, "numbered.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==========================
+# Phase 1: Security
+# ==========================
 @app.post("/api/encrypt")
-async def api_encrypt(file: UploadFile = File(...), password: str = Form(...)):
+async def api_encrypt(
+    file: UploadFile = File(...),
+    password: str = Form(...),
+    allow_print: bool = Form(True),
+    allow_copy: bool = Form(False),
+):
     if not password.strip():
         raise HTTPException(status_code=400, detail="請輸入加密密碼")
     try:
-        result = encrypt_pdf(await file.read(), password)
-        return Response(
-            content=result,
-            media_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="encrypted_aes256.pdf"'},
+        result = encrypt_pdf(
+            await file.read(),
+            password=password,
+            allow_print=allow_print,
+            allow_copy=allow_copy,
         )
+        return _pdf_response(result, "encrypted_aes256.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/unlock")
+async def api_unlock(file: UploadFile = File(...), password: str = Form("")):
+    try:
+        result = unlock_pdf(await file.read(), password=password)
+        return _pdf_response(result, "unlocked.pdf")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -80,10 +213,28 @@ async def api_redact(
     try:
         kw_list = [k.strip() for k in keywords.split(",") if k.strip()]
         result = redact_and_sanitize_pdf(await file.read(), kw_list, scrub_metadata)
-        return Response(
-            content=result,
-            media_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="redacted_sanitized.pdf"'},
+        return _pdf_response(result, "redacted_sanitized.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==========================
+# Phase 1: Optimize & Image
+# ==========================
+@app.post("/api/compress")
+async def api_compress(file: UploadFile = File(...), level: str = Form("medium")):
+    try:
+        raw = await file.read()
+        result = compress_pdf(raw, level=level)
+        return _pdf_response(
+            result,
+            "compressed.pdf",
+            extra_headers={
+                "X-Original-Size": str(len(raw)),
+                "X-Compressed-Size": str(len(result)),
+            },
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -91,17 +242,81 @@ async def api_redact(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/watermark")
-async def api_watermark(file: UploadFile = File(...), text: str = Form(...)):
-    if not text.strip():
-        raise HTTPException(status_code=400, detail="請輸入浮水印文字")
+@app.post("/api/repair")
+async def api_repair(file: UploadFile = File(...)):
     try:
-        result = add_watermark(await file.read(), text)
+        result = repair_pdf(await file.read())
+        return _pdf_response(result, "repaired.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/watermark")
+async def api_watermark(
+    file: UploadFile = File(...),
+    text: str = Form(""),
+    opacity: float = Form(0.35),
+    angle: float = Form(-45.0),
+    fontsize: int = Form(36),
+    position: str = Form("center"),
+    image_file: Optional[UploadFile] = File(None),
+):
+    wm_img_bytes = await image_file.read() if image_file else None
+    if not wm_img_bytes and not text.strip():
+        raise HTTPException(status_code=400, detail="請輸入浮水印文字或上傳浮水印圖片")
+    try:
+        result = add_watermark(
+            await file.read(),
+            watermark_text=text,
+            opacity=opacity,
+            angle=angle,
+            fontsize=fontsize,
+            position=position,
+            watermark_image_bytes=wm_img_bytes or None,
+        )
+        return _pdf_response(result, "watermarked.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/pdf-to-images")
+async def api_pdf_to_images(
+    file: UploadFile = File(...),
+    img_format: str = Form("jpg"),
+    dpi: int = Form(150),
+    page_range: str = Form("all"),
+):
+    try:
+        result = pdf_to_images_zip(
+            await file.read(), img_format=img_format, dpi=dpi, page_range=page_range
+        )
         return Response(
             content=result,
-            media_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="watermarked.pdf"'},
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="pdf_images.zip"'},
         )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/images-to-pdf")
+async def api_images_to_pdf(
+    files: List[UploadFile] = File(...),
+    page_size: str = Form("fit"),
+    margin: float = Form(0.0),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="請至少上傳 1 張圖片")
+    try:
+        raw_list = [await f.read() for f in files]
+        result = images_to_pdf(raw_list, page_size=page_size, margin=margin)
+        return _pdf_response(result, "images_to_pdf.pdf")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -117,6 +332,210 @@ async def api_to_markdown(file: UploadFile = File(...)):
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="extracted.md"'},
         )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/pipeline")
+async def api_pipeline(file: UploadFile = File(...), steps_json: str = Form(...)):
+    try:
+        steps = json.loads(steps_json)
+        if not isinstance(steps, list):
+            raise ValueError("串聯步驟格式錯誤")
+        result = run_pipeline(await file.read(), steps)
+        return _pdf_response(result, "chained_output.pdf")
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==========================
+# Phase 2: Visual / Reader / Editor / Compare
+# ==========================
+@app.post("/api/inspect")
+async def api_inspect(
+    file: UploadFile = File(...),
+    include_thumbnails: bool = Form(True),
+    thumb_width: int = Form(180),
+):
+    try:
+        info = get_pdf_info(
+            await file.read(),
+            include_thumbnails=include_thumbnails,
+            thumb_width=thumb_width,
+        )
+        return JSONResponse(content=info)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/render-page")
+async def api_render_page(
+    file: UploadFile = File(...),
+    page: int = Form(1),
+    zoom: float = Form(1.5),
+):
+    try:
+        png = render_page_png(await file.read(), page_num=page, zoom=zoom)
+        return Response(content=png, media_type="image/png")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/search-text")
+async def api_search_text(file: UploadFile = File(...), query: str = Form(...)):
+    try:
+        hits = search_pdf_text(await file.read(), query=query)
+        return JSONResponse(content={"query": query, "hits": hits})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/edit")
+async def api_edit(file: UploadFile = File(...), annotations_json: str = Form(...)):
+    try:
+        annotations = json.loads(annotations_json)
+        if not isinstance(annotations, list):
+            raise ValueError("標註資料格式錯誤")
+        result = apply_annotations(await file.read(), annotations)
+        return _pdf_response(result, "edited_signed.pdf")
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/compare")
+async def api_compare(
+    file_a: UploadFile = File(...),
+    file_b: UploadFile = File(...),
+    dpi: int = Form(100),
+):
+    try:
+        report = compare_pdfs(await file_a.read(), await file_b.read(), dpi=dpi)
+        return JSONResponse(content=report)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==========================
+# Phase 3: Office Conversions, PDF/A & Offline OCR
+# ==========================
+@app.post("/api/pdf-to-word")
+async def api_pdf_to_word(file: UploadFile = File(...)):
+    try:
+        result = pdf_to_word(await file.read())
+        return Response(
+            content=result,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": 'attachment; filename="converted.docx"'},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/word-to-pdf")
+async def api_word_to_pdf(file: UploadFile = File(...)):
+    try:
+        result = word_to_pdf(await file.read())
+        return _pdf_response(result, "word_converted.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/pdf-to-excel")
+async def api_pdf_to_excel(file: UploadFile = File(...)):
+    try:
+        result = pdf_to_excel(await file.read())
+        return Response(
+            content=result,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="extracted_tables.xlsx"'},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/excel-to-pdf")
+async def api_excel_to_pdf(file: UploadFile = File(...)):
+    try:
+        result = excel_to_pdf(await file.read())
+        return _pdf_response(result, "excel_converted.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/pdf-to-pptx")
+async def api_pdf_to_pptx(file: UploadFile = File(...), mode: str = Form("visual")):
+    try:
+        result = pdf_to_pptx(await file.read(), mode=mode)
+        return Response(
+            content=result,
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={"Content-Disposition": 'attachment; filename="converted_slides.pptx"'},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/pptx-to-pdf")
+async def api_pptx_to_pdf(file: UploadFile = File(...)):
+    try:
+        result = pptx_to_pdf(await file.read())
+        return _pdf_response(result, "pptx_converted.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/pdf-to-pdfa")
+async def api_pdf_to_pdfa(file: UploadFile = File(...), conformance: str = Form("2b")):
+    try:
+        result = pdf_to_pdfa(await file.read(), conformance=conformance)
+        return _pdf_response(result, f"archived_pdfa_{conformance}.pdf")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/ocr")
+async def api_ocr(
+    file: UploadFile = File(...),
+    dpi: int = Form(180),
+    output_mode: str = Form("pdf"),
+):
+    try:
+        pdf_out, extracted_text = ocr_pdf(await file.read(), dpi=dpi)
+        if (output_mode or "pdf").strip().lower() == "text":
+            return Response(
+                content=extracted_text.encode("utf-8"),
+                media_type="text/plain; charset=utf-8",
+                headers={"Content-Disposition": 'attachment; filename="ocr_extracted.txt"'},
+            )
+        return _pdf_response(pdf_out, "ocr_searchable.pdf")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

@@ -1,0 +1,409 @@
+import base64
+import io
+import json
+import unittest
+import zipfile
+
+import docx
+import fitz
+import openpyxl
+from PIL import Image, ImageDraw
+from pptx import Presentation
+
+from app.core.ocr_engine import ocr_pdf
+from app.core.office_engine import (
+    excel_to_pdf,
+    pdf_to_excel,
+    pdf_to_pdfa,
+    pdf_to_pptx,
+    pdf_to_word,
+    pptx_to_pdf,
+    word_to_pdf,
+)
+from app.core.pdf_engine import (
+    add_page_numbers,
+    add_watermark,
+    compress_pdf,
+    encrypt_pdf,
+    images_to_pdf,
+    organize_pdf,
+    pdf_to_images_zip,
+    remove_pages,
+    repair_pdf,
+    rotate_pdf,
+    run_pipeline,
+    split_pdf_to_zip,
+    unlock_pdf,
+)
+from app.core.visual_engine import (
+    apply_annotations,
+    compare_pdfs,
+    get_pdf_info,
+    render_page_png,
+    search_pdf_text,
+)
+from tests.test_api import request
+from tests.test_pdf_engine import make_pdf_bytes
+
+
+def _make_sample_png(width: int = 240, height: int = 120, color=(40, 120, 220)) -> bytes:
+    im = Image.new("RGB", (width, height), color)
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([10, 10, width - 10, height - 10], outline=(255, 255, 255), width=4)
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_image_only_pdf_with_text(text: str = "AIRGAP OCR 2026") -> bytes:
+    """建立僅含點陣圖（底層無任何文字層）的 PDF，以驗證離線 OCR 真實辨識能力。"""
+    src = fitz.open()
+    try:
+        p = src.new_page(width=420, height=180)
+        p.insert_text((36, 105), text, fontsize=34, color=(0, 0, 0))
+        pix = p.get_pixmap(dpi=200, alpha=False)
+        png_bytes = pix.tobytes("png")
+    finally:
+        src.close()
+
+    img_pdf = fitz.open()
+    try:
+        p2 = img_pdf.new_page(width=420, height=180)
+        p2.insert_image(p2.rect, stream=png_bytes)
+        buf = io.BytesIO()
+        img_pdf.save(buf)
+        return buf.getvalue()
+    finally:
+        img_pdf.close()
+
+
+class TestPhase1Tools(unittest.TestCase):
+    def setUp(self) -> None:
+        self.pdf3 = make_pdf_bytes(
+            ["Page 1 Hello\nSECRET_PIPE_99", "Page 2 Middle", "Page 3 End"],
+            metadata={"title": "Phase1", "author": "Tester"},
+        )
+
+    def test_split_zip_and_api(self) -> None:
+        z_bytes = split_pdf_to_zip(self.pdf3, chunk_size=1)
+        with zipfile.ZipFile(io.BytesIO(z_bytes), "r") as zf:
+            self.assertEqual(len(zf.namelist()), 3)
+
+        status, _, body = request(
+            "POST",
+            "/api/split-zip",
+            fields=[("chunk_size", "2")],
+            files=[("file", "a.pdf", self.pdf3, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+        with zipfile.ZipFile(io.BytesIO(body), "r") as zf:
+            self.assertEqual(len(zf.namelist()), 2)
+
+    def test_remove_pages_and_api(self) -> None:
+        out = remove_pages(self.pdf3, "2")
+        with fitz.open(stream=out, filetype="pdf") as d:
+            self.assertEqual(len(d), 2)
+            self.assertIn("Page 1", d[0].get_text())
+            self.assertIn("Page 3", d[1].get_text())
+
+        with self.assertRaises(ValueError):
+            remove_pages(self.pdf3, "1-3")
+
+        status, _, _ = request(
+            "POST",
+            "/api/remove-pages",
+            fields=[("page_range", "1")],
+            files=[("file", "a.pdf", self.pdf3, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+
+    def test_rotate_and_organize_and_api(self) -> None:
+        rot = rotate_pdf(self.pdf3, angle=90, page_range="1, 3")
+        with fitz.open(stream=rot, filetype="pdf") as d:
+            self.assertEqual(d[0].rotation, 90)
+            self.assertEqual(d[1].rotation, 0)
+            self.assertEqual(d[2].rotation, 90)
+
+        org = organize_pdf(self.pdf3, [{"page": 3, "rotate": 180}, {"page": 1, "rotate": 0}])
+        with fitz.open(stream=org, filetype="pdf") as d:
+            self.assertEqual(len(d), 2)
+            self.assertIn("Page 3", d[0].get_text())
+            self.assertEqual(d[0].rotation, 180)
+            self.assertIn("Page 1", d[1].get_text())
+
+        status, _, body = request(
+            "POST",
+            "/api/organize",
+            fields=[("page_ops_json", json.dumps([{"page": 2, "rotate": 90}]))],
+            files=[("file", "a.pdf", self.pdf3, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+        with fitz.open(stream=body, filetype="pdf") as d:
+            self.assertEqual(len(d), 1)
+            self.assertEqual(d[0].rotation, 90)
+
+    def test_page_numbers_and_cjk_watermark_and_image_watermark(self) -> None:
+        numbered = add_page_numbers(self.pdf3, position="bottom-right", fmt="第 {n} 頁 / 共 {total} 頁")
+        with fitz.open(stream=numbered, filetype="pdf") as d:
+            self.assertIn("第 1 頁", d[0].get_text())
+            self.assertIn("第 3 頁", d[2].get_text())
+
+        wm_cjk = add_watermark(self.pdf3, watermark_text="內部機密", opacity=0.3, position="tile")
+        with fitz.open(stream=wm_cjk, filetype="pdf") as d:
+            self.assertIn("內部機密", d[0].get_text())
+
+        png = _make_sample_png(120, 60)
+        wm_img = add_watermark(self.pdf3, watermark_image_bytes=png, opacity=0.4)
+        with fitz.open(stream=wm_img, filetype="pdf") as d:
+            self.assertGreaterEqual(len(d[0].get_images()), 1)
+
+    def test_unlock_compress_repair_and_images(self) -> None:
+        enc = encrypt_pdf(self.pdf3, "UnlockMe2026!")
+        with self.assertRaises(ValueError):
+            unlock_pdf(enc, "WrongPass")
+        unlocked = unlock_pdf(enc, "UnlockMe2026!")
+        with fitz.open(stream=unlocked, filetype="pdf") as d:
+            self.assertFalse(d.needs_pass)
+
+        # 建立含較大未壓縮圖的 PDF 驗證壓縮
+        big_png = _make_sample_png(1200, 900)
+        img_pdf = images_to_pdf([big_png, _make_sample_png(600, 400)], page_size="a4", margin=12)
+        with fitz.open(stream=img_pdf, filetype="pdf") as d:
+            self.assertEqual(len(d), 2)
+
+        comp = compress_pdf(img_pdf, level="high")
+        self.assertGreater(len(comp), 0)
+        self.assertLessEqual(len(comp), len(img_pdf))
+
+        rep = repair_pdf(self.pdf3)
+        with fitz.open(stream=rep, filetype="pdf") as d:
+            self.assertEqual(len(d), 3)
+
+        imgs_zip = pdf_to_images_zip(self.pdf3, img_format="png", dpi=100, page_range="1-2")
+        with zipfile.ZipFile(io.BytesIO(imgs_zip), "r") as zf:
+            self.assertEqual(sorted(zf.namelist()), ["page_001.png", "page_002.png"])
+
+    def test_chained_pipeline_api(self) -> None:
+        steps = [
+            {"op": "rotate", "params": {"angle": 90, "page_range": "1"}},
+            {"op": "page_numbers", "params": {"position": "bottom-center", "fmt": "{n}/{total}"}},
+            {"op": "watermark", "params": {"text": "CHAINED", "opacity": 0.3}},
+            {"op": "redact", "params": {"keywords": "SECRET_PIPE_99", "scrub_metadata": True}},
+            {"op": "compress", "params": {"level": "low"}},
+            {"op": "encrypt", "params": {"password": "PipePass!"}},
+        ]
+        status, _, body = request(
+            "POST",
+            "/api/pipeline",
+            fields=[("steps_json", json.dumps(steps))],
+            files=[("file", "a.pdf", self.pdf3, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+        with fitz.open(stream=body, filetype="pdf") as d:
+            self.assertTrue(d.needs_pass)
+            self.assertGreater(d.authenticate("PipePass!"), 0)
+            self.assertEqual(d[0].rotation, 90)
+            t0 = d[0].get_text()
+            self.assertNotIn("SECRET_PIPE_99", t0)
+            self.assertIn("CHAINED", t0)
+            self.assertFalse(d.metadata.get("author"))
+
+
+class TestPhase2VisualTools(unittest.TestCase):
+    def setUp(self) -> None:
+        self.pdf_a = make_pdf_bytes(["Contract v1\nAmount: $1000\nSECRET_BOX", "Page 2 Same"])
+        self.pdf_b = make_pdf_bytes(["Contract v2\nAmount: $2500\nSECRET_BOX", "Page 2 Same"])
+
+    def test_inspect_render_and_search(self) -> None:
+        info = get_pdf_info(self.pdf_a, include_thumbnails=True)
+        self.assertEqual(info["page_count"], 2)
+        self.assertTrue(info["pages"][0]["thumbnail"].startswith("data:image/png;base64,"))
+
+        png = render_page_png(self.pdf_a, page_num=1, zoom=1.2)
+        self.assertTrue(png.startswith(b"\x89PNG"))
+
+        hits = search_pdf_text(self.pdf_a, "Contract")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["page"], 1)
+
+        status, _, body = request(
+            "POST",
+            "/api/search-text",
+            fields=[("query", "Amount")],
+            files=[("file", "a.pdf", self.pdf_a, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body.decode("utf-8"))["hits"]), 1)
+
+    def test_apply_annotations_and_visual_redaction(self) -> None:
+        sig_b64 = "data:image/png;base64," + base64.b64encode(_make_sample_png(120, 40)).decode("ascii")
+        # 取得 SECRET_BOX 的正規化位置來測試區域不可逆塗黑
+        hits = search_pdf_text(self.pdf_a, "SECRET_BOX")
+        x0, y0, x1, y1 = hits[0]["rects"][0]
+
+        anns = [
+            {"page": 1, "type": "text", "x": 0.1, "y": 0.5, "text": "Approved 核准", "fontsize": 14, "color": "#10b981"},
+            {"page": 1, "type": "highlight", "x": 0.1, "y": 0.1, "w": 0.3, "h": 0.04, "color": "#facc15"},
+            {"page": 1, "type": "rect", "x": 0.5, "y": 0.5, "w": 0.2, "h": 0.1, "color": "#ef4444"},
+            {"page": 1, "type": "draw", "points": [[0.2, 0.7], [0.3, 0.75], [0.4, 0.7]], "color": "#000000"},
+            {"page": 1, "type": "signature", "x": 0.6, "y": 0.75, "w": 0.25, "h": 0.08, "image_b64": sig_b64},
+            {"page": 1, "type": "redact_rect", "x": x0 - 0.01, "y": y0 - 0.01, "w": (x1 - x0) + 0.02, "h": (y1 - y0) + 0.02},
+        ]
+        status, _, body = request(
+            "POST",
+            "/api/edit",
+            fields=[("annotations_json", json.dumps(anns))],
+            files=[("file", "a.pdf", self.pdf_a, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+        with fitz.open(stream=body, filetype="pdf") as d:
+            txt = d[0].get_text()
+            self.assertIn("Approved", txt)
+            self.assertNotIn("SECRET_BOX", txt)
+            self.assertGreaterEqual(len(d[0].get_images()), 1)
+
+    def test_compare_pdfs_api(self) -> None:
+        same = compare_pdfs(self.pdf_a, self.pdf_a, dpi=72)
+        self.assertTrue(same["identical"])
+
+        status, _, body = request(
+            "POST",
+            "/api/compare",
+            fields=[("dpi", "72")],
+            files=[
+                ("file_a", "a.pdf", self.pdf_a, "application/pdf"),
+                ("file_b", "b.pdf", self.pdf_b, "application/pdf"),
+            ],
+        )
+        self.assertEqual(status, 200)
+        rep = json.loads(body.decode("utf-8"))
+        self.assertFalse(rep["identical"])
+        self.assertTrue(rep["pages"][0]["has_diff"])
+        self.assertFalse(rep["pages"][1]["has_diff"])
+
+
+class TestPhase3OfficePdfaAndOcr(unittest.TestCase):
+    def test_word_roundtrip_and_api(self) -> None:
+        w = docx.Document()
+        w.add_heading("AirGap Word Report 報告", level=1)
+        w.add_paragraph("Offline conversion paragraph.")
+        tbl = w.add_table(rows=2, cols=2)
+        tbl.cell(0, 0).text = "Item"
+        tbl.cell(0, 1).text = "Status"
+        tbl.cell(1, 0).text = "Security"
+        tbl.cell(1, 1).text = "Passed"
+        w_buf = io.BytesIO()
+        w.save(w_buf)
+
+        status, _, pdf_bytes = request(
+            "POST",
+            "/api/word-to-pdf",
+            files=[("file", "report.docx", w_buf.getvalue(), "application/octet-stream")],
+        )
+        self.assertEqual(status, 200)
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as d:
+            txt = d[0].get_text()
+            self.assertIn("AirGap Word Report", txt)
+            self.assertIn("Security", txt)
+
+        status2, _, docx_out = request(
+            "POST",
+            "/api/pdf-to-word",
+            files=[("file", "report.pdf", pdf_bytes, "application/pdf")],
+        )
+        self.assertEqual(status2, 200)
+        d2 = docx.Document(io.BytesIO(docx_out))
+        all_p = "\n".join(p.text for p in d2.paragraphs)
+        self.assertIn("AirGap Word Report", all_p)
+
+    def test_excel_roundtrip_and_api(self) -> None:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Budget"
+        ws.append(["Department", "Q1", "Q2"])
+        ws.append(["Security", 100, 150])
+        x_buf = io.BytesIO()
+        wb.save(x_buf)
+
+        status, _, pdf_bytes = request(
+            "POST",
+            "/api/excel-to-pdf",
+            files=[("file", "budget.xlsx", x_buf.getvalue(), "application/octet-stream")],
+        )
+        self.assertEqual(status, 200)
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as d:
+            self.assertIn("Security", d[0].get_text())
+
+        status2, _, xlsx_out = request(
+            "POST",
+            "/api/pdf-to-excel",
+            files=[("file", "budget.pdf", pdf_bytes, "application/pdf")],
+        )
+        self.assertEqual(status2, 200)
+        wb2 = openpyxl.load_workbook(io.BytesIO(xlsx_out))
+        self.assertIn("Page_1", wb2.sheetnames)
+
+    def test_pptx_roundtrip_and_api(self) -> None:
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        tb = slide.shapes.add_textbox(1000000, 1000000, 5000000, 1200000)
+        tb.text_frame.text = "AirGap Slide Deck 2026"
+        p_buf = io.BytesIO()
+        prs.save(p_buf)
+
+        status, _, pdf_bytes = request(
+            "POST",
+            "/api/pptx-to-pdf",
+            files=[("file", "deck.pptx", p_buf.getvalue(), "application/octet-stream")],
+        )
+        self.assertEqual(status, 200)
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as d:
+            self.assertIn("AirGap Slide Deck 2026", d[0].get_text())
+
+        for mode in ("visual", "editable"):
+            status2, _, pptx_out = request(
+                "POST",
+                "/api/pdf-to-pptx",
+                fields=[("mode", mode)],
+                files=[("file", "deck.pdf", pdf_bytes, "application/pdf")],
+            )
+            self.assertEqual(status2, 200)
+            prs2 = Presentation(io.BytesIO(pptx_out))
+            self.assertEqual(len(prs2.slides), 1)
+
+    def test_pdf_to_pdfa_api(self) -> None:
+        pdf = make_pdf_bytes(["Archival Document"])
+        status, _, body = request(
+            "POST",
+            "/api/pdf-to-pdfa",
+            fields=[("conformance", "2b")],
+            files=[("file", "a.pdf", pdf, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+        with fitz.open(stream=body, filetype="pdf") as d:
+            xmp = d.get_xml_metadata()
+            self.assertIn("<pdfaid:part>2</pdfaid:part>", xmp)
+            self.assertIn("<pdfaid:conformance>B</pdfaid:conformance>", xmp)
+
+    def test_offline_ocr_on_image_only_pdf_and_api(self) -> None:
+        img_only_pdf = _make_image_only_pdf_with_text("AIRGAP OCR 2026")
+        with fitz.open(stream=img_only_pdf, filetype="pdf") as before:
+            self.assertEqual(before[0].get_text().strip(), "")
+
+        pdf_out, txt_out = ocr_pdf(img_only_pdf, dpi=180)
+        self.assertIn("AIRGAP", txt_out.upper())
+        with fitz.open(stream=pdf_out, filetype="pdf") as after:
+            self.assertIn("AIRGAP", after[0].get_text().upper())
+
+        status, _, body = request(
+            "POST",
+            "/api/ocr",
+            fields=[("output_mode", "text"), ("dpi", "180")],
+            files=[("file", "scan.pdf", img_only_pdf, "application/pdf")],
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("AIRGAP", body.decode("utf-8").upper())
+
+
+if __name__ == "__main__":
+    unittest.main()

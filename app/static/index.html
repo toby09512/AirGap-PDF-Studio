@@ -5,198 +5,225 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AirGap-PDF-Studio // 100% Offline PDF Workstation</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23090d16'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='16' font-weight='bold' fill='%2300e5ff'%3EP%3C/text%3E%3C/svg%3E" />
-  <style>
-    :root {
-      --bg: #090d16;
-      --card: #111827;
-      --border: rgba(56, 189, 248, 0.2);
-      --accent: #00e5ff;
-      --green: #10b981;
-      --text: #f3f4f6;
-      --muted: #9ca3af;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      min-height: 100vh;
-      padding: 32px 20px;
-    }
-    .container { max-width: 980px; margin: 0 auto; }
-    header {
-      text-align: center;
-      margin-bottom: 40px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 24px;
-    }
-    .badge {
-      display: inline-block;
-      font-family: monospace;
-      font-size: 0.8rem;
-      color: var(--green);
-      background: rgba(16, 185, 129, 0.12);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      padding: 4px 12px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-    }
-    h1 { font-size: 2rem; letter-spacing: -0.5px; }
-    h1 span { color: var(--accent); }
-    header p { color: var(--muted); margin-top: 8px; font-size: 0.95rem; }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 18px;
-    }
-    .tool-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 22px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-    .tool-card:hover {
-      border-color: var(--accent);
-      transform: translateY(-3px);
-    }
-    .tool-tag {
-      font-family: monospace;
-      font-size: 0.75rem;
-      color: var(--accent);
-      margin-bottom: 8px;
-    }
-    .tool-card h3 { font-size: 1.15rem; margin-bottom: 8px; }
-    .tool-card p { font-size: 0.88rem; color: var(--muted); line-height: 1.5; }
-
-    /* Modal */
-    .modal-backdrop {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.75);
-      backdrop-filter: blur(4px);
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      z-index: 100;
-    }
-    .modal-backdrop.active { display: flex; }
-    .modal {
-      background: var(--card);
-      border: 1px solid var(--accent);
-      border-radius: 12px;
-      width: 100%;
-      max-width: 480px;
-      padding: 26px;
-    }
-    .modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 18px;
-    }
-    .close-btn {
-      background: none;
-      border: none;
-      color: var(--muted);
-      font-size: 1.4rem;
-      cursor: pointer;
-    }
-    .form-group { margin-bottom: 16px; }
-    label {
-      display: block;
-      font-size: 0.85rem;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
-    input[type="file"], input[type="text"], input[type="password"] {
-      width: 100%;
-      padding: 10px 12px;
-      background: #090d16;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      color: var(--text);
-      font-size: 0.9rem;
-    }
-    .checkbox-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.88rem;
-      color: var(--text);
-    }
-    .submit-btn {
-      width: 100%;
-      padding: 12px;
-      background: var(--accent);
-      color: #090d16;
-      border: none;
-      border-radius: 6px;
-      font-weight: 700;
-      font-size: 0.95rem;
-      cursor: pointer;
-      margin-top: 8px;
-    }
-    .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    #statusMsg {
-      margin-top: 12px;
-      font-size: 0.85rem;
-      text-align: center;
-      font-family: monospace;
-    }
-  </style>
+  <link rel="stylesheet" href="/static/app.css" />
 </head>
 <body>
-  <div class="container">
-    <header>
-      <div class="badge">● 100% OFFLINE // ZERO-DISK-RESIDUE</div>
+  <header class="topbar">
+    <div class="brand">
       <h1>AirGap-<span>PDF</span>-Studio</h1>
-      <p>本地離線 PDF 資安工作站 — 全程記憶體內處理，機敏文件絕不上雲</p>
-    </header>
-
-    <div class="grid">
-      <div class="tool-card" onclick="openTool('merge')">
-        <div class="tool-tag">[01] ORGANIZE</div>
-        <h3>合併 PDF (Merge)</h3>
-        <p>選取多個 PDF 檔案，在本地記憶體中瞬間合併為單一最佳化檔案。</p>
-      </div>
-
-      <div class="tool-card" onclick="openTool('split')">
-        <div class="tool-tag">[02] ORGANIZE</div>
-        <h3>拆分 / 提取頁面 (Split)</h3>
-        <p>輸入指定頁碼範圍（例如 1-3, 5），精準提取所需頁面。</p>
-      </div>
-
-      <div class="tool-card" onclick="openTool('encrypt')">
-        <div class="tool-tag">[03] SECURITY</div>
-        <h3>AES-256 加密 (Encrypt)</h3>
-        <p>採用軍規級 AES-256 演算法為 PDF 加上開啟密碼保護。</p>
-      </div>
-
-      <div class="tool-card" onclick="openTool('redact')">
-        <div class="tool-tag">[04] OPSEC // REDACT</div>
-        <h3>不可逆密文塗黑 & 清除軌跡</h3>
-        <p>從底層刪除敏感關鍵字物件（非單純蓋黑框）並徹底抹除 Metadata。</p>
-      </div>
-
-      <div class="tool-card" onclick="openTool('watermark')">
-        <div class="tool-tag">[05] EDIT</div>
-        <h3>防偽浮水印 (Watermark)</h3>
-        <p>全頁自動加上斜向半透明浮水印（如：機密、僅供內部審閱）。</p>
-      </div>
-
-      <div class="tool-card" onclick="openTool('markdown')">
-        <div class="tool-tag">[06] AI / LLM</div>
-        <h3>PDF 轉 Markdown</h3>
-        <p>離線將 PDF 提取為乾淨的 Markdown 格式，方便餵給本地 LLM 或筆記整理。</p>
-      </div>
+      <span class="badge">● 100% OFFLINE // ZERO-DISK-RESIDUE</span>
     </div>
-  </div>
 
-  <!-- Modal -->
+    <nav class="nav-tabs" id="mainNav">
+      <button class="nav-tab active" data-view="tools">工具總覽 (25)</button>
+      <button class="nav-tab" data-view="reader">PDF 閱讀器</button>
+      <button class="nav-tab" data-view="organizer">頁面重排</button>
+      <button class="nav-tab" data-view="editor">編輯與簽名</button>
+      <button class="nav-tab" data-view="compare">雙檔比對</button>
+      <button class="nav-tab" data-view="pipeline">串聯任務</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button class="icon-btn" id="historyToggleBtn" title="本機記憶體工作紀錄（關閉分頁即清除）">紀錄 (<span id="historyCount">0</span>)</button>
+      <button class="icon-btn" id="themeToggleBtn">☀ 淺色</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- VIEW 1: ALL TOOLS -->
+    <section class="view-section active" id="view-tools">
+      <div class="filter-bar">
+        <div class="cat-pills" id="catPills">
+          <button class="cat-pill active" data-cat="all">全部工具</button>
+          <button class="cat-pill" data-cat="organize">整理 Organize</button>
+          <button class="cat-pill" data-cat="optimize">最佳化 Optimize</button>
+          <button class="cat-pill" data-cat="convert-to">轉換為 PDF</button>
+          <button class="cat-pill" data-cat="convert-from">從 PDF 轉換</button>
+          <button class="cat-pill" data-cat="edit">編輯與 OCR</button>
+          <button class="cat-pill" data-cat="security">資安與保護</button>
+        </div>
+        <input type="text" id="toolSearch" class="search-input" placeholder="搜尋工具（例如：加密、OCR、Word）" />
+      </div>
+
+      <div class="grid" id="toolGrid">
+        <!-- Rendered dynamically from app.js -->
+      </div>
+    </section>
+
+    <!-- VIEW 2: MULTI-TAB PDF READER -->
+    <section class="view-section" id="view-reader">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3>多頁籤 PDF 離線閱讀器</h3>
+            <p style="font-size:0.84rem;color:var(--muted);">支援同時開啟多份 PDF、縮放、全文搜尋高亮與直接列印（全程記憶體渲染）。</p>
+          </div>
+          <div class="toolbar">
+            <label class="btn" style="margin:0;cursor:pointer;">
+              ＋ 開啟 PDF 分頁
+              <input type="file" id="readerFileInput" accept=".pdf" multiple style="display:none;" />
+            </label>
+            <button class="btn btn-secondary" id="readerPrintBtn" disabled>列印本頁</button>
+          </div>
+        </div>
+
+        <div class="tab-strip" id="readerTabs"></div>
+
+        <div class="toolbar" style="margin-bottom:12px;">
+          <button class="btn btn-secondary" id="readerPrevBtn" disabled>◀ 上一頁</button>
+          <span id="readerPageIndicator" style="font-family:monospace;font-size:0.86rem;">0 / 0</span>
+          <button class="btn btn-secondary" id="readerNextBtn" disabled>下一頁 ▶</button>
+          <button class="btn btn-secondary" id="readerZoomOutBtn" disabled>－</button>
+          <span id="readerZoomLabel" style="font-family:monospace;font-size:0.84rem;">150%</span>
+          <button class="btn btn-secondary" id="readerZoomInBtn" disabled>＋</button>
+          <input type="text" id="readerSearchInput" placeholder="搜尋全文關鍵字..." style="width:200px;" />
+          <button class="btn btn-secondary" id="readerSearchBtn" disabled>搜尋</button>
+          <span id="readerSearchStat" style="font-size:0.82rem;color:var(--accent);"></span>
+        </div>
+
+        <div class="stage-wrap" id="readerStage">
+          <p style="color:var(--muted);align-self:center;">請點擊上方「開啟 PDF 分頁」載入本機 PDF 檔案。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: VISUAL ORGANIZER -->
+    <section class="view-section" id="view-organizer">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3>視覺化頁面重排 (Organize PDF)</h3>
+            <p style="font-size:0.84rem;color:var(--muted);">拖曳縮圖調整順序，可逐頁旋轉、複製或刪除，完成後一鍵輸出最佳化 PDF。</p>
+          </div>
+          <div class="toolbar">
+            <label class="btn btn-secondary" style="margin:0;cursor:pointer;">
+              選擇 PDF 載入縮圖
+              <input type="file" id="orgFileInput" accept=".pdf" style="display:none;" />
+            </label>
+            <button class="btn" id="orgExportBtn" disabled>套用重排並下載</button>
+          </div>
+        </div>
+        <div id="orgStatus" class="status-msg"></div>
+        <div class="thumb-grid" id="orgThumbGrid"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: INTERACTIVE EDITOR & SIGNER -->
+    <section class="view-section" id="view-editor">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3>PDF 互動標註編輯與電子簽名 (Edit & Sign PDF)</h3>
+            <p style="font-size:0.84rem;color:var(--muted);">支援新增文字、螢光筆、矩形框、自由畫筆、手繪電子簽名與框選不可逆塗黑（True Redaction）。</p>
+          </div>
+          <div class="toolbar">
+            <label class="btn btn-secondary" style="margin:0;cursor:pointer;">
+              載入 PDF 開始編輯
+              <input type="file" id="editorFileInput" accept=".pdf" style="display:none;" />
+            </label>
+            <button class="btn" id="editorSaveBtn" disabled>永久寫入並下載 PDF</button>
+          </div>
+        </div>
+
+        <div class="toolbar" style="margin-bottom:12px;">
+          <button class="btn btn-secondary active" data-etool="text">T 文字</button>
+          <button class="btn btn-secondary" data-etool="highlight">🖍 螢光筆</button>
+          <button class="btn btn-secondary" data-etool="rect">▭ 矩形框</button>
+          <button class="btn btn-secondary" data-etool="draw">✎ 畫筆</button>
+          <button class="btn btn-secondary" data-etool="signature">✍ 手繪簽名</button>
+          <button class="btn btn-secondary" data-etool="redact_rect">■ 區域塗黑</button>
+          <input type="color" id="editorColor" value="#ef4444" title="色彩" style="width:40px;height:34px;padding:2px;" />
+          <input type="number" id="editorSize" value="18" min="8" max="72" title="字體/筆刷大小" style="width:70px;" />
+          <button class="btn btn-secondary" id="editorPrevBtn" disabled>◀ 上頁</button>
+          <span id="editorPageLabel" style="font-family:monospace;font-size:0.85rem;">0 / 0</span>
+          <button class="btn btn-secondary" id="editorNextBtn" disabled>下頁 ▶</button>
+          <button class="btn btn-secondary" id="editorUndoBtn" disabled>復原一步</button>
+          <button class="btn btn-danger" id="editorClearBtn" disabled>清除本頁</button>
+        </div>
+
+        <div id="sigDrawer" style="display:none;margin-bottom:12px;padding:12px;border:1px solid var(--accent);border-radius:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>在下方空白區手繪簽名，完成後點擊「使用此簽名」再到 PDF 頁面點選放置位置：</strong>
+            <div class="toolbar">
+              <button class="btn btn-secondary" id="sigClearBtn">清空重畫</button>
+              <button class="btn" id="sigUseBtn">使用此簽名</button>
+            </div>
+          </div>
+          <div class="sig-pad-wrap">
+            <canvas id="sigCanvas" width="600" height="150"></canvas>
+          </div>
+        </div>
+
+        <div id="editorStatus" class="status-msg"></div>
+        <div class="stage-wrap" id="editorStage">
+          <p style="color:var(--muted);align-self:center;">請先載入 PDF 檔案以啟用互動標註畫布。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: COMPARE PDF -->
+    <section class="view-section" id="view-compare">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3>雙檔並排差異比對 (Compare PDF)</h3>
+            <p style="font-size:0.84rem;color:var(--muted);">純記憶體逐頁計算文字 Diff 與像素級紅色差異標記，快速檢視合約／文件改動。</p>
+          </div>
+        </div>
+        <form id="compareForm">
+          <div class="form-row">
+            <div class="form-group">
+              <label>原始版本 PDF (A)</label>
+              <input type="file" id="compareFileA" accept=".pdf" required />
+            </div>
+            <div class="form-group">
+              <label>修訂版本 PDF (B)</label>
+              <input type="file" id="compareFileB" accept=".pdf" required />
+            </div>
+          </div>
+          <button type="submit" class="btn" id="compareSubmitBtn">執行離線比對</button>
+        </form>
+        <div id="compareStatus" class="status-msg"></div>
+        <div id="compareResults" style="margin-top:16px;"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 6: CHAINED TASKS PIPELINE -->
+    <section class="view-section" id="view-pipeline">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3>串聯任務管線 (Chained Tasks)</h3>
+            <p style="font-size:0.84rem;color:var(--muted);">將多個處理步驟串接（如：旋轉 → 壓縮 → 加頁碼 → 加浮水印 → 塗黑 → AES-256 加密），全程記憶體一鍵執行。</p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>選擇要處理的 PDF 檔案</label>
+          <input type="file" id="pipelineFileInput" accept=".pdf" />
+        </div>
+
+        <div class="toolbar" style="margin-bottom:14px;">
+          <select id="pipelineOpSelect" style="width:220px;">
+            <option value="rotate">旋轉頁面 (Rotate)</option>
+            <option value="compress">壓縮檔案 (Compress)</option>
+            <option value="page_numbers">加入頁碼 (Page Numbers)</option>
+            <option value="watermark">加上浮水印 (Watermark)</option>
+            <option value="redact">密文塗黑 & 清軌跡 (Redact)</option>
+            <option value="remove_pages">刪除頁面 (Remove Pages)</option>
+            <option value="encrypt">AES-256 加密 (Encrypt)</option>
+          </select>
+          <button class="btn btn-secondary" id="pipelineAddStepBtn">＋ 加入步驟</button>
+          <button class="btn" id="pipelineRunBtn">▶ 執行串聯任務並下載</button>
+        </div>
+
+        <div id="pipelineStepList"></div>
+        <div id="pipelineStatus" class="status-msg"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Standard Tool Modal -->
   <div class="modal-backdrop" id="modal">
     <div class="modal">
       <div class="modal-header">
@@ -210,141 +237,24 @@
         </div>
         <div id="extraFields"></div>
         <button type="submit" class="submit-btn" id="submitBtn">執行本地處理並下載</button>
-        <div id="statusMsg"></div>
+        <div id="statusMsg" class="status-msg"></div>
       </form>
     </div>
   </div>
 
-  <script>
-    let currentTool = "";
-    const modal = document.getElementById("modal");
-    const modalTitle = document.getElementById("modalTitle");
-    const fileInput = document.getElementById("fileInput");
-    const fileLabel = document.getElementById("fileLabel");
-    const extraFields = document.getElementById("extraFields");
-    const statusMsg = document.getElementById("statusMsg");
-    const submitBtn = document.getElementById("submitBtn");
+  <!-- Session History Drawer (In-Memory Only) -->
+  <aside class="history-drawer" id="historyDrawer">
+    <div class="modal-header">
+      <h3>本次記憶體工作紀錄</h3>
+      <button class="close-btn" id="historyCloseBtn">&times;</button>
+    </div>
+    <p style="font-size:0.78rem;color:var(--muted);margin-bottom:12px;">
+      所有產出僅保留於瀏覽器記憶體中，重新整理或關閉分頁即自動銷毀，絕不落盤。
+    </p>
+    <button class="btn btn-danger" id="historyClearBtn" style="width:100%;margin-bottom:12px;">立即清空所有紀錄</button>
+    <div id="historyList"></div>
+  </aside>
 
-    const configs = {
-      merge: {
-        title: "合併 PDF (Merge)",
-        endpoint: "/api/merge",
-        multiple: true,
-        label: "選擇多個 PDF 檔案（可按住 Ctrl 多選）",
-        filename: "merged.pdf",
-        fields: ""
-      },
-      split: {
-        title: "拆分 / 提取頁面 (Split)",
-        endpoint: "/api/split",
-        multiple: false,
-        label: "選擇單一 PDF 檔案",
-        filename: "split.pdf",
-        fields: `<div class="form-group"><label>頁碼範圍（例如：1-3, 5）</label><input type="text" name="page_range" placeholder="1-2, 4" required /></div>`
-      },
-      encrypt: {
-        title: "AES-256 加密 (Encrypt)",
-        endpoint: "/api/encrypt",
-        multiple: false,
-        label: "選擇要加密的 PDF 檔案",
-        filename: "encrypted_aes256.pdf",
-        fields: `<div class="form-group"><label>設定開啟密碼</label><input type="password" name="password" placeholder="輸入密碼" required /></div>`
-      },
-      redact: {
-        title: "不可逆密文塗黑 & 清除 Metadata",
-        endpoint: "/api/redact",
-        multiple: false,
-        label: "選擇要脫敏的 PDF 檔案",
-        filename: "redacted_sanitized.pdf",
-        fields: `
-          <div class="form-group"><label>敏感關鍵字（多個請用逗號分隔，可留空僅清 Metadata）</label><input type="text" name="keywords" placeholder="例如：機密, 身分證字號, 192.168" /></div>
-          <div class="form-group checkbox-row"><input type="checkbox" name="scrub_metadata" id="scrub" checked /><label for="scrub" style="margin:0;color:#f3f4f6;">同時清除作者、建立時間與隱藏 XML Metadata</label></div>`
-      },
-      watermark: {
-        title: "防偽浮水印 (Watermark)",
-        endpoint: "/api/watermark",
-        multiple: false,
-        label: "選擇 PDF 檔案",
-        filename: "watermarked.pdf",
-        fields: `<div class="form-group"><label>浮水印文字（建議英文或數字）</label><input type="text" name="text" placeholder="CONFIDENTIAL // INTERNAL USE" required /></div>`
-      },
-      markdown: {
-        title: "PDF 轉 Markdown (LLM Ready)",
-        endpoint: "/api/to-markdown",
-        multiple: false,
-        label: "選擇 PDF 檔案",
-        filename: "extracted.md",
-        fields: ""
-      }
-    };
-
-    function openTool(tool) {
-      currentTool = tool;
-      const cfg = configs[tool];
-      modalTitle.textContent = cfg.title;
-      fileLabel.textContent = cfg.label;
-      fileInput.multiple = cfg.multiple;
-      fileInput.value = "";
-      extraFields.innerHTML = cfg.fields;
-      statusMsg.textContent = "";
-      modal.classList.add("active");
-    }
-
-    function closeModal() {
-      modal.classList.remove("active");
-    }
-
-    document.getElementById("toolForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const cfg = configs[currentTool];
-      const formData = new FormData();
-
-      if (cfg.multiple) {
-        for (const f of fileInput.files) formData.append("files", f);
-      } else {
-        formData.append("file", fileInput.files[0]);
-      }
-
-      const inputs = extraFields.querySelectorAll("input");
-      inputs.forEach(inp => {
-        if (inp.type === "checkbox") formData.append(inp.name, inp.checked);
-        else formData.append(inp.name, inp.value);
-      });
-
-      submitBtn.disabled = true;
-      statusMsg.style.color = "#00e5ff";
-      statusMsg.textContent = "⏳ 正在本地記憶體處理中...";
-
-      try {
-        const res = await fetch(cfg.endpoint, { method: "POST", body: formData });
-        if (!res.ok) {
-          let errMsg = "處理失敗";
-          try {
-            const err = await res.json();
-            if (typeof err.detail === "string") errMsg = err.detail;
-            else if (err.detail) errMsg = JSON.stringify(err.detail);
-          } catch (_) {
-            errMsg = `HTTP ${res.status}`;
-          }
-          throw new Error(errMsg);
-        }
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = cfg.filename;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-        statusMsg.style.color = "#10b981";
-        statusMsg.textContent = "✅ 處理完成！檔案已自動下載。";
-      } catch (err) {
-        statusMsg.style.color = "#ef4444";
-        statusMsg.textContent = "❌ 錯誤：" + err.message;
-      } finally {
-        submitBtn.disabled = false;
-      }
-    });
-  </script>
+  <script src="/static/app.js"></script>
 </body>
 </html>
