@@ -1,5 +1,7 @@
 ﻿import io
+import math
 import os
+import re
 import zipfile
 from typing import Any
 
@@ -767,3 +769,224 @@ def run_pipeline(pdf_bytes: bytes, steps: list[dict[str, Any]]) -> bytes:
             raise ValueError(f"第 {idx} 步包含不支援的操作類型：'{op}'")
 
     return current
+
+
+def crop_pdf(
+    pdf_bytes: bytes,
+    top: float = 0.0,
+    right: float = 0.0,
+    bottom: float = 0.0,
+    left: float = 0.0,
+    unit: str = "percent",
+    page_range: str = "all",
+) -> bytes:
+    """
+    裁切 PDF 頁面邊距（支援百分比 percent 或點數 pt，全程純記憶體）。
+    適合去除掃描黑邊或過寬白邊。
+    """
+    if not pdf_bytes:
+        raise ValueError("PDF 檔案內容為空")
+    u = (unit or "percent").strip().lower()
+    if u not in {"percent", "pt"}:
+        raise ValueError("裁切單位僅支援 percent（百分比）或 pt（點數）")
+    for name, val in (("上", top), ("右", right), ("下", bottom), ("左", left)):
+        if val < 0:
+            raise ValueError(f"{name}邊裁切數值不可小於 0")
+        if u == "percent" and val >= 48:
+            raise ValueError(f"{name}邊裁切百分比不可大於或等於 48%")
+
+    doc = open_unlocked_pdf(pdf_bytes)
+    try:
+        targets = set(parse_page_range(page_range or "all", len(doc)))
+        for idx in targets:
+            page = doc[idx]
+            rect = page.cropbox
+            pw, ph = rect.width, rect.height
+            if u == "percent":
+                dx_l = pw * (left / 100.0)
+                dx_r = pw * (right / 100.0)
+                dy_t = ph * (top / 100.0)
+                dy_b = ph * (bottom / 100.0)
+            else:
+                dx_l, dx_r, dy_t, dy_b = left, right, top, bottom
+
+            new_x0 = rect.x0 + dx_l
+            new_y0 = rect.y0 + dy_t
+            new_x1 = rect.x1 - dx_r
+            new_y1 = rect.y1 - dy_b
+            if (new_x1 - new_x0) < 20.0 or (new_y1 - new_y0) < 20.0:
+                raise ValueError(f"第 {idx + 1} 頁裁切範圍過大，剩餘寬高不可小於 20 pt")
+            page.set_cropbox(fitz.Rect(new_x0, new_y0, new_x1, new_y1))
+
+        out = io.BytesIO()
+        doc.save(out, garbage=4, deflate=True)
+        return out.getvalue()
+    finally:
+        doc.close()
+
+
+def nup_pdf(
+    pdf_bytes: bytes,
+    pages_per_sheet: int = 2,
+    orientation: str = "auto",
+    margin: float = 18.0,
+    add_border: bool = True,
+) -> bytes:
+    """
+    多頁合一（N-up 省紙排版，支援 2/4/6/9 合 1，採用向量無損 show_pdf_page）。
+    """
+    if not pdf_bytes:
+        raise ValueError("PDF 檔案內容為空")
+    grid_map = {
+        2: (2, 1, "landscape"),
+        4: (2, 2, "portrait"),
+        6: (3, 2, "landscape"),
+        9: (3, 3, "portrait"),
+    }
+    if pages_per_sheet not in grid_map:
+        raise ValueError("每張頁數僅支援 2、4、6 或 9")
+    orient = (orientation or "auto").strip().lower()
+    if orient not in {"auto", "portrait", "landscape"}:
+        raise ValueError("紙張方向僅支援 auto、portrait、landscape")
+    safe_margin = max(0.0, min(72.0, float(margin)))
+
+    cols, rows, auto_orient = grid_map[pages_per_sheet]
+    final_orient = auto_orient if orient == "auto" else orient
+    a4 = fitz.paper_rect("a4")
+    sheet_w, sheet_h = (a4.height, a4.width) if final_orient == "landscape" else (a4.width, a4.height)
+
+    src_doc = open_unlocked_pdf(pdf_bytes)
+    out_doc = fitz.open()
+    try:
+        total = len(src_doc)
+        if total == 0:
+            raise ValueError("PDF 檔案沒有任何頁面")
+        gap = max(6.0, safe_margin * 0.5)
+        cell_w = (sheet_w - safe_margin * 2 - gap * (cols - 1)) / cols
+        cell_h = (sheet_h - safe_margin * 2 - gap * (rows - 1)) / rows
+        if cell_w < 20.0 or cell_h < 20.0:
+            raise ValueError("邊距設定過大，無法容納多頁排版")
+
+        total_sheets = math.ceil(total / pages_per_sheet)
+        for s_idx in range(total_sheets):
+            out_page = out_doc.new_page(width=sheet_w, height=sheet_h)
+            for slot in range(pages_per_sheet):
+                src_idx = s_idx * pages_per_sheet + slot
+                if src_idx >= total:
+                    break
+                r_i = slot // cols
+                c_i = slot % cols
+                x0 = safe_margin + c_i * (cell_w + gap)
+                y0 = safe_margin + r_i * (cell_h + gap)
+                cell_rect = fitz.Rect(x0, y0, x0 + cell_w, y0 + cell_h)
+                out_page.show_pdf_page(cell_rect, src_doc, src_idx, keep_proportion=True)
+                if add_border:
+                    shape = out_page.new_shape()
+                    shape.draw_rect(cell_rect)
+                    shape.finish(color=(0.75, 0.78, 0.82), width=0.5)
+                    shape.commit()
+
+        out = io.BytesIO()
+        out_doc.save(out, garbage=4, deflate=True)
+        return out.getvalue()
+    finally:
+        out_doc.close()
+        src_doc.close()
+
+
+def _safe_zip_stem(filename: str, fallback: str) -> str:
+    base = os.path.basename(filename or "").strip()
+    stem = os.path.splitext(base)[0] if base else fallback
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", stem).strip(" ._")
+    return cleaned or fallback
+
+
+def batch_process_pdfs_zip(
+    files_list: list[tuple[str, bytes]],
+    action: str,
+    params: dict[str, Any] | None = None,
+) -> bytes:
+    """
+    批次處理多份 PDF 並於純記憶體打包為單一 ZIP。
+    支援 action: compress, watermark, encrypt, redact, page_numbers, rotate, pdfa
+    """
+    if not files_list:
+        raise ValueError("請至少上傳 1 個 PDF 檔案進行批次處理")
+
+    act = (action or "").strip().lower()
+    valid_actions = {"compress", "watermark", "encrypt", "redact", "page_numbers", "rotate", "pdfa"}
+    if act not in valid_actions:
+        raise ValueError(f"不支援的批次操作類型：'{action}'")
+
+    p = params or {}
+    zip_buf = io.BytesIO()
+    used_names: set[str] = set()
+
+    with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for idx, (fname, raw) in enumerate(files_list, start=1):
+            if not raw:
+                raise ValueError(f"第 {idx} 個檔案（{fname or '未命名'}）內容為空")
+            try:
+                if act == "compress":
+                    out_bytes = compress_pdf(raw, level=str(p.get("level", "medium")))
+                elif act == "watermark":
+                    out_bytes = add_watermark(
+                        raw,
+                        watermark_text=str(p.get("text", "")),
+                        opacity=float(p.get("opacity", 0.35)),
+                        angle=float(p.get("angle", -45)),
+                        fontsize=int(p.get("fontsize", 36)),
+                        position=str(p.get("position", "center")),
+                    )
+                elif act == "encrypt":
+                    out_bytes = encrypt_pdf(
+                        raw,
+                        password=str(p.get("password", "")),
+                        allow_print=bool(p.get("allow_print", True)),
+                        allow_copy=bool(p.get("allow_copy", False)),
+                    )
+                elif act == "redact":
+                    raw_kw = p.get("keywords", "")
+                    kw_list = (
+                        raw_kw
+                        if isinstance(raw_kw, list)
+                        else [k.strip() for k in str(raw_kw).split(",") if k.strip()]
+                    )
+                    out_bytes = redact_and_sanitize_pdf(
+                        raw,
+                        keywords=kw_list,
+                        scrub_metadata=bool(p.get("scrub_metadata", True)),
+                    )
+                elif act == "page_numbers":
+                    out_bytes = add_page_numbers(
+                        raw,
+                        position=str(p.get("position", "bottom-center")),
+                        start_number=int(p.get("start_number", 1)),
+                        fmt=str(p.get("fmt", "{n} / {total}")),
+                        fontsize=int(p.get("fontsize", 11)),
+                    )
+                elif act == "rotate":
+                    out_bytes = rotate_pdf(
+                        raw,
+                        angle=int(p.get("angle", 90)),
+                        page_range=str(p.get("page_range", "all")),
+                    )
+                elif act == "pdfa":
+                    from app.core.office_engine import pdf_to_pdfa
+
+                    out_bytes = pdf_to_pdfa(raw, conformance=str(p.get("conformance", "2b")))
+                else:
+                    raise ValueError(f"不支援的批次操作：{act}")
+            except ValueError as exc:
+                raise ValueError(f"處理「{fname or f'file_{idx}'}」失敗：{exc}") from exc
+
+            stem = _safe_zip_stem(fname, f"file_{idx:03d}")
+            out_name = f"{stem}_{act}.pdf"
+            counter = 2
+            while out_name.lower() in used_names:
+                out_name = f"{stem}_{act}_{counter}.pdf"
+                counter += 1
+            used_names.add(out_name.lower())
+            zf.writestr(out_name, out_bytes)
+
+    return zip_buf.getvalue()

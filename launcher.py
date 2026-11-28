@@ -44,7 +44,7 @@ def main() -> None:
     no_browser = os.getenv("AIRGAP_NO_BROWSER", "").strip().lower() in ("1", "true", "yes")
 
     print("=" * 64)
-    print("  AirGap-PDF-Studio v2.1.0 — 100% Offline PDF Workstation")
+    print("  AirGap-PDF-Studio v2.2.0 — 100% Offline PDF Workstation")
     print("  Mode   : Pure In-Memory (io.BytesIO) / Zero-Disk-Residue")
     print(f"  URL    : {url}")
     print("  Hint   : Close this window or press Ctrl+C to shut down.")

@@ -27,9 +27,12 @@ from app.core.office_engine import (
 from app.core.pdf_engine import (
     add_page_numbers,
     add_watermark,
+    batch_process_pdfs_zip,
     compress_pdf,
+    crop_pdf,
     encrypt_pdf,
     images_to_pdf,
+    nup_pdf,
     organize_pdf,
     pdf_to_images_zip,
     remove_pages,
@@ -502,6 +505,130 @@ class TestV21SecurityAndHardening(unittest.TestCase):
             )
             self.assertEqual(st, 413)
             self.assertIn("安全上限", json.loads(body.decode("utf-8"))["detail"])
+
+
+class TestV22CropNupAndBatch(unittest.TestCase):
+    def setUp(self) -> None:
+        self.pdf4 = make_pdf_bytes(
+            ["P1 SECRET_B", "P2 Content", "P3 Content", "P4 Content"],
+            metadata={"title": "Batch Doc", "author": "Author A"},
+        )
+        self.pdf2 = make_pdf_bytes(
+            ["Second File P1 SECRET_B", "Second File P2"],
+            metadata={"title": "Batch Doc 2", "author": "Author B"},
+        )
+
+    def test_crop_pdf_percent_pt_and_api(self) -> None:
+        with fitz.open(stream=self.pdf4, filetype="pdf") as orig:
+            orig_w, orig_h = orig[0].cropbox.width, orig[0].cropbox.height
+
+        cropped = crop_pdf(self.pdf4, top=10, right=10, bottom=10, left=10, unit="percent", page_range="1")
+        with fitz.open(stream=cropped, filetype="pdf") as d:
+            self.assertAlmostEqual(d[0].cropbox.width, orig_w * 0.8, delta=1.0)
+            self.assertAlmostEqual(d[0].cropbox.height, orig_h * 0.8, delta=1.0)
+            self.assertAlmostEqual(d[1].cropbox.width, orig_w, delta=0.5)
+
+        st, _, body = request(
+            "POST",
+            "/api/crop",
+            fields=[("top", "20"), ("right", "20"), ("bottom", "20"), ("left", "20"), ("unit", "pt"), ("page_range", "all")],
+            files=[("file", "a.pdf", self.pdf4, "application/pdf")],
+        )
+        self.assertEqual(st, 200)
+        with fitz.open(stream=body, filetype="pdf") as d:
+            self.assertAlmostEqual(d[0].cropbox.width, orig_w - 40.0, delta=1.0)
+
+        st_bad, _, _ = request(
+            "POST",
+            "/api/crop",
+            fields=[("top", "49"), ("unit", "percent")],
+            files=[("file", "a.pdf", self.pdf4, "application/pdf")],
+        )
+        self.assertEqual(st_bad, 400)
+
+    def test_nup_pdf_2in1_4in1_and_api(self) -> None:
+        out2 = nup_pdf(self.pdf4, pages_per_sheet=2, orientation="auto", add_border=True)
+        with fitz.open(stream=out2, filetype="pdf") as d:
+            self.assertEqual(len(d), 2)
+            self.assertGreater(d[0].rect.width, d[0].rect.height)  # Landscape A4
+            self.assertIn("P1", d[0].get_text())
+            self.assertIn("P2", d[0].get_text())
+
+        st, _, body = request(
+            "POST",
+            "/api/nup",
+            fields=[("pages_per_sheet", "4"), ("orientation", "auto"), ("margin", "16"), ("add_border", "true")],
+            files=[("file", "a.pdf", self.pdf4, "application/pdf")],
+        )
+        self.assertEqual(st, 200)
+        with fitz.open(stream=body, filetype="pdf") as d:
+            self.assertEqual(len(d), 1)
+            t = d[0].get_text()
+            self.assertIn("P1", t)
+            self.assertIn("P4", t)
+
+        st_bad, _, _ = request(
+            "POST",
+            "/api/nup",
+            fields=[("pages_per_sheet", "3")],
+            files=[("file", "a.pdf", self.pdf4, "application/pdf")],
+        )
+        self.assertEqual(st_bad, 400)
+
+    def test_batch_process_zip_encrypt_redact_and_watermark(self) -> None:
+        # 1. Batch Watermark via API (including duplicate filename deduplication)
+        st, _, body = request(
+            "POST",
+            "/api/batch",
+            fields=[
+                ("action", "watermark"),
+                ("params_json", json.dumps({"text": "BATCH_WM", "opacity": 0.35})),
+            ],
+            files=[
+                ("files", "doc.pdf", self.pdf4, "application/pdf"),
+                ("files", "doc.pdf", self.pdf2, "application/pdf"),
+            ],
+        )
+        self.assertEqual(st, 200)
+        with zipfile.ZipFile(io.BytesIO(body), "r") as zf:
+            names = sorted(zf.namelist())
+            self.assertEqual(names, ["doc_watermark.pdf", "doc_watermark_2.pdf"])
+            for name in names:
+                with fitz.open(stream=zf.read(name), filetype="pdf") as d:
+                    self.assertIn("BATCH_WM", d[0].get_text())
+
+        # 2. Batch Redact + Metadata scrub
+        red_zip = batch_process_pdfs_zip(
+            [("first.pdf", self.pdf4), ("second.pdf", self.pdf2)],
+            action="redact",
+            params={"keywords": "SECRET_B", "scrub_metadata": True},
+        )
+        with zipfile.ZipFile(io.BytesIO(red_zip), "r") as zf:
+            for name in zf.namelist():
+                with fitz.open(stream=zf.read(name), filetype="pdf") as d:
+                    self.assertNotIn("SECRET_B", d[0].get_text())
+                    self.assertFalse(d.metadata.get("author"))
+
+        # 3. Batch AES-256 Encrypt
+        enc_zip = batch_process_pdfs_zip(
+            [("a.pdf", self.pdf4), ("b.pdf", self.pdf2)],
+            action="encrypt",
+            params={"password": "BatchSecret!"},
+        )
+        with zipfile.ZipFile(io.BytesIO(enc_zip), "r") as zf:
+            for name in zf.namelist():
+                with fitz.open(stream=zf.read(name), filetype="pdf") as d:
+                    self.assertTrue(d.needs_pass)
+                    self.assertGreater(d.authenticate("BatchSecret!"), 0)
+
+        # 4. Invalid action returns 400
+        st_bad, _, _ = request(
+            "POST",
+            "/api/batch",
+            fields=[("action", "unknown_op"), ("params_json", "{}")],
+            files=[("files", "a.pdf", self.pdf4, "application/pdf")],
+        )
+        self.assertEqual(st_bad, 400)
 
 
 if __name__ == "__main__":

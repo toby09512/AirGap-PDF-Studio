@@ -22,10 +22,13 @@ from app.core.office_engine import (
 from app.core.pdf_engine import (
     add_page_numbers,
     add_watermark,
+    batch_process_pdfs_zip,
     compress_pdf,
+    crop_pdf,
     encrypt_pdf,
     images_to_pdf,
     merge_pdfs,
+    nup_pdf,
     organize_pdf,
     pdf_to_images_zip,
     pdf_to_markdown,
@@ -49,7 +52,7 @@ from app.core.visual_engine import (
 MAX_UPLOAD_MB = max(1, int(os.getenv("AIRGAP_MAX_UPLOAD_MB", "100")))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 
-app = FastAPI(title="AirGap-PDF-Studio", version="2.1.0")
+app = FastAPI(title="AirGap-PDF-Studio", version="2.2.0")
 if hasattr(sys, "_MEIPASS"):
     BASE_DIR = Path(getattr(sys, "_MEIPASS")) / "app"
 else:
@@ -436,6 +439,83 @@ async def api_pipeline(file: UploadFile = File(...), steps_json: str = Form(...)
         raw = await _read_upload(file)
         result = await run_in_threadpool(run_pipeline, raw, steps)
         return _pdf_response(result, "chained_output.pdf")
+    except HTTPException:
+        raise
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/crop")
+async def api_crop(
+    file: UploadFile = File(...),
+    top: float = Form(0.0),
+    right: float = Form(0.0),
+    bottom: float = Form(0.0),
+    left: float = Form(0.0),
+    unit: str = Form("percent"),
+    page_range: str = Form("all"),
+):
+    try:
+        raw = await _read_upload(file)
+        result = await run_in_threadpool(
+            crop_pdf, raw, top, right, bottom, left, unit, page_range
+        )
+        return _pdf_response(result, "cropped.pdf")
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/nup")
+async def api_nup(
+    file: UploadFile = File(...),
+    pages_per_sheet: int = Form(2),
+    orientation: str = Form("auto"),
+    margin: float = Form(18.0),
+    add_border: bool = Form(True),
+):
+    try:
+        raw = await _read_upload(file)
+        result = await run_in_threadpool(
+            nup_pdf, raw, pages_per_sheet, orientation, margin, add_border
+        )
+        return _pdf_response(result, f"nup_{pages_per_sheet}in1.pdf")
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/batch")
+async def api_batch(
+    files: List[UploadFile] = File(...),
+    action: str = Form(...),
+    params_json: str = Form("{}"),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="請至少上傳 1 個 PDF 檔案進行批次處理")
+    try:
+        params = json.loads(params_json) if params_json.strip() else {}
+        if not isinstance(params, dict):
+            raise ValueError("批次參數格式錯誤")
+        files_list = [
+            (f.filename or f"file_{i}.pdf", await _read_upload(f))
+            for i, f in enumerate(files, start=1)
+        ]
+        result = await run_in_threadpool(batch_process_pdfs_zip, files_list, action, params)
+        safe_act = "".join(ch for ch in action.lower() if ch.isalnum() or ch == "_") or "processed"
+        return Response(
+            content=result,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="batch_{safe_act}.zip"'},
+        )
     except HTTPException:
         raise
     except (ValueError, json.JSONDecodeError) as e:

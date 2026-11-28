@@ -377,6 +377,80 @@ const TOOL_CATALOG = [
     fields: `
       <div class="form-group"><label>敏感關鍵字（多個請用逗號分隔，可留空僅清 Metadata）</label><input type="text" name="keywords" placeholder="例如：機密, 身分證字號, 192.168" /></div>
       <div class="form-group checkbox-row"><input type="checkbox" name="scrub_metadata" id="scrub" checked /><label for="scrub">同時清除作者、建立時間與隱藏 XML Metadata</label></div>`
+  },
+
+  // --- v2.2 NEW TOOLS ---
+  {
+    id: "batch",
+    cat: "optimize",
+    tag: "[26] BATCH ZIP",
+    title: "批次處理多檔 (Batch ZIP)",
+    desc: "一次拖入多份 PDF，統一執行壓縮、浮水印、AES-256 加密、塗黑或加頁碼並打包 ZIP。",
+    endpoint: "/api/batch",
+    multiple: true,
+    accept: ".pdf",
+    label: "選擇或拖放多個要批次處理的 PDF 檔案",
+    filename: "batch_processed.zip",
+    fields: `
+      <div class="form-group">
+        <label>批次套用操作</label>
+        <select name="action" id="batchActionSelect" onchange="renderBatchParams()">
+          <option value="compress" selected>壓縮 PDF (Compress)</option>
+          <option value="watermark">加上防偽浮水印 (Watermark)</option>
+          <option value="encrypt">AES-256 加密 (Encrypt)</option>
+          <option value="redact">密文塗黑 & 清軌跡 (Redact)</option>
+          <option value="page_numbers">加入頁碼 (Page Numbers)</option>
+          <option value="rotate">旋轉頁面 (Rotate)</option>
+          <option value="pdfa">轉為 PDF/A 歸檔 (PDF/A)</option>
+        </select>
+      </div>
+      <div id="batchParamBox"></div>`
+  },
+  {
+    id: "crop",
+    cat: "edit",
+    tag: "[27] EDIT",
+    title: "裁切頁面 (Crop PDF)",
+    desc: "依百分比或點數精準裁切上下左右邊距，快速去除掃描黑邊或過寬白邊。",
+    endpoint: "/api/crop",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇要裁切的 PDF 檔案",
+    filename: "cropped.pdf",
+    fields: `
+      <div class="form-row">
+        <div class="form-group"><label>裁切單位</label><select name="unit"><option value="percent" selected>百分比 (%)</option><option value="pt">點數 (pt)</option></select></div>
+        <div class="form-group"><label>套用頁碼（all 或 1-3）</label><input type="text" name="page_range" value="all" required /></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>上邊裁切</label><input type="number" name="top" value="5" min="0" step="0.5" /></div>
+        <div class="form-group"><label>下邊裁切</label><input type="number" name="bottom" value="5" min="0" step="0.5" /></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>左邊裁切</label><input type="number" name="left" value="5" min="0" step="0.5" /></div>
+        <div class="form-group"><label>右邊裁切</label><input type="number" name="right" value="5" min="0" step="0.5" /></div>
+      </div>`
+  },
+  {
+    id: "nup",
+    cat: "organize",
+    tag: "[28] ORGANIZE",
+    title: "多頁合一排版 (N-up)",
+    desc: "將多頁向量無損縮排成 2 合 1、4 合 1、6 合 1 或 9 合 1，省紙列印講義必備。",
+    endpoint: "/api/nup",
+    multiple: false,
+    accept: ".pdf",
+    label: "選擇要多頁合一的 PDF 檔案",
+    filename: "nup_layout.pdf",
+    fields: `
+      <div class="form-row">
+        <div class="form-group"><label>每張紙頁數</label><select name="pages_per_sheet"><option value="2" selected>2 合 1（左右並排）</option><option value="4">4 合 1（2×2 格）</option><option value="6">6 合 1（3×2 格）</option><option value="9">9 合 1（3×3 格）</option></select></div>
+        <div class="form-group"><label>紙張方向</label><select name="orientation"><option value="auto" selected>自動最佳化</option><option value="landscape">橫向 A4</option><option value="portrait">直向 A4</option></select></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>外框邊距 (pt)</label><input type="number" name="margin" value="18" min="0" max="60" /></div>
+        <div class="form-group checkbox-row" style="align-self:end;padding-bottom:8px;"><input type="checkbox" name="add_border" id="nupBorder" checked /><label for="nupBorder">加上細格線邊框</label></div>
+      </div>`
   }
 ];
 
@@ -580,6 +654,39 @@ modalDropzone.addEventListener("drop", (e) => {
   renderModalFileQueue();
 });
 
+window.renderBatchParams = function() {
+  const sel = document.getElementById("batchActionSelect");
+  const box = document.getElementById("batchParamBox");
+  if (!sel || !box) return;
+  const act = sel.value;
+  if (act === "compress") {
+    box.innerHTML = `<div class="form-group"><label>壓縮等級</label><select data-bparam="level"><option value="low">低壓縮（無損）</option><option value="medium" selected>推薦壓縮</option><option value="high">極致壓縮</option></select></div>`;
+  } else if (act === "watermark") {
+    box.innerHTML = `
+      <div class="form-group"><label>浮水印文字</label><input type="text" data-bparam="text" placeholder="CONFIDENTIAL // 內部機密" required /></div>
+      <div class="form-row">
+        <div class="form-group"><label>透明度</label><input type="number" data-bparam="opacity" value="0.35" step="0.05" min="0.05" max="1" /></div>
+        <div class="form-group"><label>旋轉角度</label><input type="number" data-bparam="angle" value="-45" /></div>
+      </div>`;
+  } else if (act === "encrypt") {
+    box.innerHTML = `<div class="form-group"><label>統一加密密碼</label><input type="password" data-bparam="password" placeholder="輸入 AES-256 密碼" required /></div>`;
+  } else if (act === "redact") {
+    box.innerHTML = `
+      <div class="form-group"><label>敏感關鍵字（逗號分隔，可留空僅清 Metadata）</label><input type="text" data-bparam="keywords" placeholder="例如：機密, 身分證字號" /></div>
+      <div class="form-group checkbox-row"><input type="checkbox" data-bparam="scrub_metadata" id="batchScrub" checked /><label for="batchScrub">同時清除所有隱藏 Metadata</label></div>`;
+  } else if (act === "page_numbers") {
+    box.innerHTML = `
+      <div class="form-row">
+        <div class="form-group"><label>位置</label><select data-bparam="position"><option value="bottom-center" selected>頁尾置中</option><option value="bottom-right">頁尾靠右</option><option value="top-center">頁首置中</option></select></div>
+        <div class="form-group"><label>格式</label><input type="text" data-bparam="fmt" value="{n} / {total}" /></div>
+      </div>`;
+  } else if (act === "rotate") {
+    box.innerHTML = `<div class="form-group"><label>旋轉角度</label><select data-bparam="angle"><option value="90" selected>順時針 90°</option><option value="180">180°</option><option value="270">逆時針 90° (270°)</option></select></div>`;
+  } else if (act === "pdfa") {
+    box.innerHTML = `<div class="form-group"><label>PDF/A 標準</label><select data-bparam="conformance"><option value="2b" selected>PDF/A-2b</option><option value="1b">PDF/A-1b</option><option value="3b">PDF/A-3b</option></select></div>`;
+  }
+};
+
 window.openTool = function(toolId) {
   const cfg = CONFIG_BY_ID[toolId];
   if (!cfg) return;
@@ -596,6 +703,7 @@ window.openTool = function(toolId) {
   fileInput.value = "";
   renderModalFileQueue();
   extraFields.innerHTML = cfg.fields || "";
+  if (toolId === "batch") renderBatchParams();
   statusMsg.textContent = "";
   modal.classList.add("active");
 };
@@ -643,18 +751,34 @@ document.getElementById("toolForm").addEventListener("submit", async (e) => {
   }
 
   let outFilename = cfg.filename;
-  extraFields.querySelectorAll("input, select").forEach(inp => {
-    if (inp.type === "checkbox") {
-      formData.append(inp.name, inp.checked);
-    } else if (inp.type === "file") {
-      if (inp.files && inp.files[0]) formData.append(inp.name, inp.files[0]);
-    } else {
-      formData.append(inp.name, inp.value);
-      if (currentTool === "ocr" && inp.name === "output_mode" && inp.value === "text") {
-        outFilename = "ocr_extracted.txt";
+  if (currentTool === "batch") {
+    const act = document.getElementById("batchActionSelect").value;
+    formData.append("action", act);
+    outFilename = `batch_${act}.zip`;
+    const bParams = {};
+    extraFields.querySelectorAll("[data-bparam]").forEach(inp => {
+      const key = inp.dataset.bparam;
+      if (inp.type === "checkbox") bParams[key] = inp.checked;
+      else if (inp.type === "number") bParams[key] = Number(inp.value);
+      else bParams[key] = inp.value;
+    });
+    formData.append("params_json", JSON.stringify(bParams));
+  } else {
+    extraFields.querySelectorAll("input, select").forEach(inp => {
+      if (inp.type === "checkbox") {
+        formData.append(inp.name, inp.checked);
+      } else if (inp.type === "file") {
+        if (inp.files && inp.files[0]) formData.append(inp.name, inp.files[0]);
+      } else {
+        formData.append(inp.name, inp.value);
+        if (currentTool === "ocr" && inp.name === "output_mode" && inp.value === "text") {
+          outFilename = "ocr_extracted.txt";
+        } else if (currentTool === "nup" && inp.name === "pages_per_sheet") {
+          outFilename = `nup_${inp.value}in1.pdf`;
+        }
       }
-    }
-  });
+    });
+  }
 
   submitBtn.disabled = true;
   statusMsg.style.color = "var(--accent)";

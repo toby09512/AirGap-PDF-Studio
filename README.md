@@ -2,14 +2,14 @@
 
 > **100% 離線（Offline-First）‧ 純記憶體處理（In-Memory）‧ 零磁碟殘留（Zero-Disk-Residue）** 的企業級本機 PDF 資安工作站。
 
-![Version](https://img.shields.io/badge/version-v2.1.0-00e5ff?style=flat-square)
+![Version](https://img.shields.io/badge/version-v2.2.0-00e5ff?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=flat-square)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-41%20passed-10b981?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-44%20passed-10b981?style=flat-square)
 ![Windows EXE](https://img.shields.io/badge/Windows%20x64-Standalone%20EXE-0078d4?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)
 
-專為機敏文件、內部法務審閱與高安全要求情境打造：提供對標桌面級 PDF 軟體的 **25 項工具、28 條 API 與 5 大視覺互動工作台**——涵蓋頁面整理、壓縮修復、Office（Word / Excel / PowerPoint）雙向互轉、PDF/A 歸檔、多頁籤離線閱讀器、Canvas 互動標註與手繪簽名、雙檔視覺差異比對、串聯任務管線與繁中／英文離線 ONNX OCR——**全程透過 `io.BytesIO` 於本機記憶體內完成，不連線外部雲端 API，也不將使用者檔案寫入磁碟暫存目錄**。
+專為機敏文件、內部法務審閱與高安全要求情境打造：提供對標桌面級 PDF 軟體的 **28 項工具、31 條 API 與 5 大視覺互動工作台**——涵蓋頁面整理、裁切與多頁合一（N-up）、多檔批次處理（Batch ZIP）、壓縮修復、Office（Word / Excel / PowerPoint）雙向互轉、PDF/A 歸檔、多頁籤離線閱讀器、Canvas 互動標註與手繪簽名、雙檔視覺差異比對、串聯任務管線與繁中／英文離線 ONNX OCR——**全程透過 `io.BytesIO` 於本機記憶體內完成，不連線外部雲端 API，也不將使用者檔案寫入磁碟暫存目錄**。
 
 ---
 
@@ -23,9 +23,9 @@
 
 一般 Windows 使用者**無需安裝 Python 或任何套件**，直接下載單一執行檔雙擊即可使用（自動尋找本機可用 Port 並開啟瀏覽器）：
 
-- **下載最新版本**：[AirGap-PDF-Studio-v2.1.0-win64.exe](https://github.com/toby09512/AirGap-PDF-Studio/releases/download/v2.1.0/AirGap-PDF-Studio-v2.1.0-win64.exe)（Windows 10/11 64-bit，約 127 MB，內含完整離線引擎與繁中／英文 ONNX OCR 模型）
-- **版本頁面**：[GitHub Releases — v2.1.0](https://github.com/toby09512/AirGap-PDF-Studio/releases/tag/v2.1.0)
-- **SHA-256 校驗碼**：`4fff5d3e386535833d9086127afb7bc430528cffa151e4e85e52823d3d711a94`
+- **下載最新版本**：[AirGap-PDF-Studio-v2.2.0-win64.exe](https://github.com/toby09512/AirGap-PDF-Studio/releases/download/v2.2.0/AirGap-PDF-Studio-v2.2.0-win64.exe)（Windows 10/11 64-bit，約 127 MB，內含完整離線引擎與繁中／英文 ONNX OCR 模型）
+- **版本頁面**：[GitHub Releases — v2.2.0](https://github.com/toby09512/AirGap-PDF-Studio/releases/tag/v2.2.0)
+- **SHA-256 校驗碼**：`a6bf4e28d275b4acd8c0072643549fa7211ebe900914ffb0af29b5d8a513bb09`
 
 > 提示：首次雙擊因未購買商業程式碼簽章，Windows SmartScreen 可能會顯示警告，點選「其他資訊」→「仍要執行」即可；關閉黑色主控台視窗即完全釋放所有記憶體並結束程式。
 
@@ -58,7 +58,7 @@ flowchart LR
 
 ---
 
-## 全功能總覽（25 項工具 + 5 大視覺工作台）
+## 全功能總覽（28 項工具 + 5 大視覺工作台）
 
 ### 1. 整理 PDF（Organize）
 | 功能 | API 路由 | 說明 |
@@ -68,11 +68,13 @@ flowchart LR
 | **固定頁數拆分（Split ZIP）** | `POST /api/split-zip` | 每 N 頁自動拆分為多份 PDF 並於記憶體打包 ZIP |
 | **刪除指定頁面（Remove）** | `POST /api/remove-pages` | 快速剔除指定頁碼或區間 |
 | **旋轉頁面（Rotate）** | `POST /api/rotate` | 全頁或指定頁面旋轉 90° / 180° / 270° |
+| **多頁合一排版（N-up）** | `POST /api/nup` | 2 / 4 / 6 / 9 合 1 向量無損縮排，支援自動方向與細格線邊框 |
 | **視覺化頁面重排（Organize）** | `POST /api/inspect`、`POST /api/organize` | 載入縮圖拖曳排序、逐頁旋轉、複製與刪除 |
 
-### 2. 最佳化與歸檔（Optimize）
+### 2. 最佳化、批次處理與歸檔（Optimize & Batch）
 | 功能 | API 路由 | 說明 |
 | :--- | :--- | :--- |
+| **批次處理多檔（Batch ZIP）** | `POST /api/batch` | 一次拖入多份 PDF 統一壓縮／浮水印／加密／塗黑／加頁碼／旋轉／PDF/A，打包 ZIP |
 | **壓縮 PDF（Compress）** | `POST /api/compress` | 低（無損）／中（平衡）／高（極致）三段壓縮，回傳前後體積比 |
 | **修復 PDF（Repair）** | `POST /api/repair` | 於記憶體內重建損壞的交叉參考表與結構 |
 | **PDF 轉 PDF/A** | `POST /api/pdf-to-pdfa` | 移除加密並寫入標準 PDF/A-1b / 2b / 3b XMP Metadata（含 XML 跳脫） |
@@ -90,6 +92,7 @@ flowchart LR
 | 功能 | API 路由 | 說明 |
 | :--- | :--- | :--- |
 | **防偽浮水印（Watermark）** | `POST /api/watermark` | 支援繁中／英文文字與 PNG/JPG Logo 浮水印，自訂旋轉矩陣（`fitz.Matrix`）、透明度與平鋪 |
+| **裁切頁面（Crop PDF）** | `POST /api/crop` | 依百分比（`%`）或點數（`pt`）上下左右獨立裁切，去除掃描黑邊或白邊 |
 | **加入頁碼（Page Numbers）** | `POST /api/page-numbers` | 自訂頁首／頁尾位置、起始頁碼與中文格式（如 `第 {n} 頁 / 共 {total} 頁`） |
 | **離線 OCR 文字辨識** | `POST /api/ocr` | 內建 `rapidocr-onnxruntime`（繁中／簡中／英文），嵌入不可見可搜尋文字層或匯出純文字 |
 | **多頁籤 PDF 閱讀器** | `POST /api/render-page`、`POST /api/search-text` | 多分頁、縮放、全文搜尋高亮、**隱藏 Metadata 檢視器**、`←`/`→` 鍵盤翻頁與列印 |
@@ -166,4 +169,4 @@ python -m venv venv
 .\venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-目前共 **41 項自動化測試**，全程記憶體即時產生 PDF 驗證，執行時間約 9 秒且不留任何磁碟測試殘檔。完整版本紀錄請參閱 [CHANGELOG.md](CHANGELOG.md)。
+目前共 **44 項自動化測試**，全程記憶體即時產生 PDF 驗證，執行時間約 10 秒且不留任何磁碟測試殘檔。完整版本紀錄請參閱 [CHANGELOG.md](CHANGELOG.md)。
