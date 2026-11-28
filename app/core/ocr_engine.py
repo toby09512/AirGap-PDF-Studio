@@ -5,7 +5,7 @@ import fitz
 import numpy as np
 from rapidocr_onnxruntime import RapidOCR
 
-from app.core.pdf_engine import _font_kwargs
+from app.core.pdf_engine import _font_kwargs, open_unlocked_pdf
 
 _OCR_INSTANCE: RapidOCR | None = None
 
@@ -29,7 +29,7 @@ def ocr_pdf(pdf_bytes: bytes, dpi: int = 180) -> tuple[bytes, str]:
     safe_dpi = max(100, min(300, int(dpi)))
 
     ocr = _get_ocr()
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     extracted_pages: list[str] = []
     try:
         scale = safe_dpi / 72.0

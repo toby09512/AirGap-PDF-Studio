@@ -1,4 +1,5 @@
 import datetime
+import html
 import io
 import textwrap
 
@@ -9,7 +10,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from pptx import Presentation
 from pptx.util import Inches, Pt
 
-from app.core.pdf_engine import _font_kwargs
+from app.core.pdf_engine import _font_kwargs, open_unlocked_pdf
 
 
 def _wrap_text(text: str, max_chars: int) -> list[str]:
@@ -40,7 +41,7 @@ def pdf_to_word(pdf_bytes: bytes) -> bytes:
     if not pdf_bytes:
         raise ValueError("PDF 檔案內容為空")
 
-    pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    pdf_doc = open_unlocked_pdf(pdf_bytes)
     word_doc = docx.Document()
     try:
         for page_idx, page in enumerate(pdf_doc):
@@ -178,7 +179,7 @@ def word_to_pdf(docx_bytes: bytes) -> bytes:
                 y += line_h
             y += 5.0
 
-        # 繪製表格
+        # 繪製表格（動態計算自動換行列高，避免長文字截斷）
         for tbl in word_doc.tables:
             rows = tbl.rows
             if not rows:
@@ -187,11 +188,17 @@ def word_to_pdf(docx_bytes: bytes) -> bytes:
             if ncols == 0:
                 continue
             col_w = (pw - margin_x * 2) / ncols
+            chars_per_cell = max(8, int((col_w - 10) / 6.6))
+            line_h_cell = 13.5
             y += 6.0
             for r_idx, row in enumerate(rows):
-                row_h = 22.0
+                wrapped_cells = [
+                    _wrap_text(cell.text.strip(), chars_per_cell) for cell in row.cells
+                ]
+                max_lines = max((len(lines) for lines in wrapped_cells), default=1)
+                row_h = max(22.0, max_lines * line_h_cell + 10.0)
                 _ensure_space(row_h)
-                for c_idx, cell in enumerate(row.cells):
+                for c_idx, cell_lines in enumerate(wrapped_cells):
                     cx = margin_x + c_idx * col_w
                     cell_rect = fitz.Rect(cx, y, cx + col_w, y + row_h)
                     shape = page.new_shape()
@@ -199,15 +206,17 @@ def word_to_pdf(docx_bytes: bytes) -> bytes:
                     fill = (0.93, 0.96, 0.99) if r_idx == 0 else None
                     shape.finish(color=(0.65, 0.7, 0.75), fill=fill, width=0.6)
                     shape.commit()
-                    txt = cell.text.strip().replace("\n", " ")[:40]
-                    if txt:
-                        page.insert_textbox(
-                            fitz.Rect(cx + 4, y + 4, cx + col_w - 4, y + row_h - 2),
-                            txt,
-                            fontsize=9.5,
-                            **_font_kwargs(txt),
-                            color=(0.1, 0.1, 0.1),
-                        )
+                    ly = y + 13.0
+                    for line_txt in cell_lines:
+                        if line_txt:
+                            page.insert_text(
+                                fitz.Point(cx + 4, ly),
+                                line_txt,
+                                fontsize=9.5,
+                                **_font_kwargs(line_txt),
+                                color=(0.1, 0.1, 0.1),
+                            )
+                        ly += line_h_cell
                 y += row_h
             y += 10.0
 
@@ -223,7 +232,7 @@ def pdf_to_excel(pdf_bytes: bytes) -> bytes:
     if not pdf_bytes:
         raise ValueError("PDF 檔案內容為空")
 
-    pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    pdf_doc = open_unlocked_pdf(pdf_bytes)
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
 
@@ -326,15 +335,20 @@ def excel_to_pdf(xlsx_bytes: bytes) -> bytes:
             ncols = max(len(r) for r in non_empty_rows)
             ncols = max(1, min(ncols, 16))
             col_w = (pw - margin_x * 2) / ncols
-            row_h = 20.0
+            chars_per_cell = max(6, int((col_w - 8) / 6.0))
+            line_h_cell = 12.0
 
             for r_idx, row in enumerate(non_empty_rows):
+                wrapped_row = []
+                for c_idx in range(ncols):
+                    val = row[c_idx] if c_idx < len(row) and row[c_idx] is not None else ""
+                    wrapped_row.append(_wrap_text(str(val).strip(), chars_per_cell))
+                max_lines = max((len(lines) for lines in wrapped_row), default=1)
+                row_h = max(20.0, min(180.0, max_lines * line_h_cell + 8.0))
                 if y + row_h > ph - margin_y:
                     page = pdf_doc.new_page(width=pw, height=ph)
                     y = margin_y
-                for c_idx in range(ncols):
-                    val = row[c_idx] if c_idx < len(row) and row[c_idx] is not None else ""
-                    txt = str(val).strip().replace("\n", " ")[:36]
+                for c_idx, cell_lines in enumerate(wrapped_row):
                     cx = margin_x + c_idx * col_w
                     rect = fitz.Rect(cx, y, cx + col_w, y + row_h)
                     shape = page.new_shape()
@@ -342,14 +356,19 @@ def excel_to_pdf(xlsx_bytes: bytes) -> bytes:
                     fill = (0.91, 0.95, 0.99) if r_idx == 0 else None
                     shape.finish(color=(0.72, 0.76, 0.8), fill=fill, width=0.5)
                     shape.commit()
-                    if txt:
-                        page.insert_textbox(
-                            fitz.Rect(cx + 3, y + 3, cx + col_w - 3, y + row_h - 2),
-                            txt,
-                            fontsize=8.5,
-                            **_font_kwargs(txt),
-                            color=(0.1, 0.1, 0.1),
-                        )
+                    ly = y + 11.5
+                    for line_txt in cell_lines:
+                        if ly > y + row_h - 2:
+                            break
+                        if line_txt:
+                            page.insert_text(
+                                fitz.Point(cx + 3, ly),
+                                line_txt,
+                                fontsize=8.5,
+                                **_font_kwargs(line_txt),
+                                color=(0.1, 0.1, 0.1),
+                            )
+                        ly += line_h_cell
                 y += row_h
 
         out = io.BytesIO()
@@ -367,7 +386,7 @@ def pdf_to_pptx(pdf_bytes: bytes, mode: str = "visual") -> bytes:
     if not pdf_bytes:
         raise ValueError("PDF 檔案內容為空")
 
-    pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    pdf_doc = open_unlocked_pdf(pdf_bytes)
     prs = Presentation()
     blank_layout = prs.slide_layouts[6]
     try:
@@ -528,11 +547,12 @@ def pdf_to_pdfa(pdf_bytes: bytes, conformance: str = "2b") -> bytes:
     part = conf[0]
     level = conf[1].upper()
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         # 清除不合規的腳本或隱藏動作並標準化版本
         now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        title = (doc.metadata or {}).get("title") or "AirGap-PDF-Studio Archive"
+        raw_title = (doc.metadata or {}).get("title") or "AirGap-PDF-Studio Archive"
+        title = html.escape(str(raw_title), quote=True)
         xmp_xml = textwrap.dedent(
             f"""\
             <?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>

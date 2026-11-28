@@ -6,7 +6,7 @@ from typing import Any
 import fitz
 from PIL import Image, ImageChops
 
-from app.core.pdf_engine import _font_kwargs
+from app.core.pdf_engine import _font_kwargs, open_unlocked_pdf
 
 
 def _hex_to_rgb01(
@@ -47,7 +47,7 @@ def get_pdf_info(
     if not pdf_bytes:
         raise ValueError("PDF 檔案內容為空")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         pages_info: list[dict[str, Any]] = []
         for idx, page in enumerate(doc):
@@ -81,7 +81,7 @@ def render_page_png(pdf_bytes: bytes, page_num: int = 1, zoom: float = 1.5) -> b
         raise ValueError("PDF 檔案內容為空")
     safe_zoom = max(0.3, min(4.0, float(zoom)))
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         total = len(doc)
         if page_num < 1 or page_num > total:
@@ -102,7 +102,7 @@ def search_pdf_text(pdf_bytes: bytes, query: str) -> list[dict[str, Any]]:
     if not clean_q:
         raise ValueError("請輸入搜尋關鍵字")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         hits: list[dict[str, Any]] = []
         for idx, page in enumerate(doc):
@@ -142,7 +142,7 @@ def apply_annotations(pdf_bytes: bytes, annotations: list[dict[str, Any]]) -> by
     if not annotations:
         raise ValueError("尚未新增任何編輯標註或簽名")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         total = len(doc)
         pages_to_apply_redact: set[int] = set()
@@ -243,8 +243,8 @@ def compare_pdfs(pdf_bytes_a: bytes, pdf_bytes_b: bytes, dpi: int = 100) -> dict
     if not pdf_bytes_a or not pdf_bytes_b:
         raise ValueError("請上傳兩個有效的 PDF 檔案進行比對")
 
-    doc_a = fitz.open(stream=pdf_bytes_a, filetype="pdf")
-    doc_b = fitz.open(stream=pdf_bytes_b, filetype="pdf")
+    doc_a = open_unlocked_pdf(pdf_bytes_a)
+    doc_b = open_unlocked_pdf(pdf_bytes_b)
     try:
         len_a, len_b = len(doc_a), len(doc_b)
         max_pages = max(len_a, len_b)

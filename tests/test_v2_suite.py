@@ -2,13 +2,17 @@ import base64
 import io
 import json
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
+from unittest import mock
 
 import docx
 import fitz
 import openpyxl
 from PIL import Image, ImageDraw
 from pptx import Presentation
+
+import app.main as main_module
 
 from app.core.ocr_engine import ocr_pdf
 from app.core.office_engine import (
@@ -403,6 +407,101 @@ class TestPhase3OfficePdfaAndOcr(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertIn("AIRGAP", body.decode("utf-8").upper())
+
+
+class TestV21SecurityAndHardening(unittest.TestCase):
+    def setUp(self) -> None:
+        self.pdf = make_pdf_bytes(
+            ["Security Test Content"],
+            metadata={"title": 'Audit & Review <2026> "Top Secret"'},
+        )
+
+    def test_security_headers_and_api_no_store(self) -> None:
+        status, headers, _ = request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("x-content-type-options"), "nosniff")
+        self.assertEqual(headers.get("x-frame-options"), "DENY")
+        self.assertEqual(headers.get("referrer-policy"), "no-referrer")
+        self.assertIn("connect-src 'self'", headers.get("content-security-policy", ""))
+
+        st2, api_headers, _ = request(
+            "POST",
+            "/api/inspect",
+            fields=[("include_thumbnails", "false")],
+            files=[("file", "a.pdf", self.pdf, "application/pdf")],
+        )
+        self.assertEqual(st2, 200)
+        self.assertIn("no-store", api_headers.get("cache-control", ""))
+
+    def test_encrypted_pdf_returns_friendly_400(self) -> None:
+        enc = encrypt_pdf(self.pdf, "LockedPass!")
+        for ep in ("/api/inspect", "/api/compress", "/api/to-markdown"):
+            st, _, body = request(
+                "POST",
+                ep,
+                files=[("file", "locked.pdf", enc, "application/pdf")],
+            )
+            self.assertEqual(st, 400, f"{ep} should return 400 for encrypted PDF")
+            self.assertIn("解除密碼保護", json.loads(body.decode("utf-8"))["detail"])
+
+    def test_pdfa_xml_escaping_special_chars(self) -> None:
+        out = pdf_to_pdfa(self.pdf, conformance="2b")
+        with fitz.open(stream=out, filetype="pdf") as d:
+            xmp = d.get_xml_metadata()
+            self.assertIn("&amp;", xmp)
+            self.assertIn("&lt;2026&gt;", xmp)
+            # 去除 xpacket PI 後應能以標準 XML 解析器無誤解析
+            xml_core = xmp[xmp.index("<x:xmpmeta"):xmp.rindex("</x:xmpmeta>") + len("</x:xmpmeta>")]
+            ET.fromstring(xml_core)
+
+    def test_word_and_excel_long_table_cell_no_truncation(self) -> None:
+        long_tail = "TAIL_MARKER_999"
+        long_text = "This is a very long cell text designed to wrap across multiple lines in PDF output " + long_tail
+
+        w = docx.Document()
+        t = w.add_table(rows=1, cols=2)
+        t.cell(0, 0).text = "Col1"
+        t.cell(0, 1).text = long_text
+        w_buf = io.BytesIO()
+        w.save(w_buf)
+        pdf_from_w = word_to_pdf(w_buf.getvalue())
+        with fitz.open(stream=pdf_from_w, filetype="pdf") as d:
+            self.assertIn(long_tail, d[0].get_text())
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["Header", "Long Description"])
+        ws.append(["Row1", long_text])
+        x_buf = io.BytesIO()
+        wb.save(x_buf)
+        pdf_from_x = excel_to_pdf(x_buf.getvalue())
+        with fitz.open(stream=pdf_from_x, filetype="pdf") as d:
+            self.assertIn(long_tail, d[0].get_text())
+
+    def test_api_image_watermark_without_text(self) -> None:
+        png = _make_sample_png(120, 60)
+        st, _, body = request(
+            "POST",
+            "/api/watermark",
+            fields=[("text", ""), ("opacity", "0.4"), ("position", "center")],
+            files=[
+                ("file", "a.pdf", self.pdf, "application/pdf"),
+                ("image_file", "logo.png", png, "image/png"),
+            ],
+        )
+        self.assertEqual(st, 200)
+        with fitz.open(stream=body, filetype="pdf") as d:
+            self.assertGreaterEqual(len(d[0].get_images()), 1)
+
+    def test_upload_size_limit_returns_413(self) -> None:
+        with mock.patch.object(main_module, "MAX_UPLOAD_BYTES", 100):
+            st, _, body = request(
+                "POST",
+                "/api/repair",
+                files=[("file", "big.pdf", self.pdf, "application/pdf")],
+            )
+            self.assertEqual(st, 413)
+            self.assertIn("安全上限", json.loads(body.decode("utf-8"))["detail"])
 
 
 if __name__ == "__main__":

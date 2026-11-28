@@ -1,6 +1,15 @@
 // ============================================================
-// AirGap-PDF-Studio v2.0 — 100% Offline Frontend Workstation
+// AirGap-PDF-Studio v2.1 — 100% Offline Frontend Workstation
 // ============================================================
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 const TOOL_CATALOG = [
   // --- ORGANIZE ---
@@ -9,11 +18,11 @@ const TOOL_CATALOG = [
     cat: "organize",
     tag: "[01] ORGANIZE",
     title: "合併 PDF (Merge)",
-    desc: "選取多個 PDF 檔案，在本地記憶體中瞬間合併為單一最佳化檔案。",
+    desc: "選取或拖放多個 PDF 檔案，可調整合併順序後於記憶體內瞬間合併。",
     endpoint: "/api/merge",
     multiple: true,
     accept: ".pdf",
-    label: "選擇多個 PDF 檔案（可按住 Ctrl 多選）",
+    label: "選擇或拖放多個 PDF 檔案（可上下調整合併順序）",
     filename: "merged.pdf",
     fields: ""
   },
@@ -129,11 +138,11 @@ const TOOL_CATALOG = [
     cat: "convert-to",
     tag: "[10] CONVERT TO",
     title: "圖片轉 PDF (Image → PDF)",
-    desc: "將多張 JPG / PNG / WebP / TIFF 圖片於記憶體內合併為單一 PDF。",
+    desc: "將多張 JPG / PNG / WebP / TIFF 圖片於記憶體內合併轉換為單一 PDF，可調整頁序。",
     endpoint: "/api/images-to-pdf",
     multiple: true,
     accept: "image/*",
-    label: "選擇一張或多張圖片",
+    label: "選擇或拖放一張或多張圖片",
     filename: "images_to_pdf.pdf",
     fields: `
       <div class="form-row">
@@ -146,7 +155,7 @@ const TOOL_CATALOG = [
     cat: "convert-to",
     tag: "[11] CONVERT TO",
     title: "Word 轉 PDF (DOCX → PDF)",
-    desc: "100% 離線純記憶體將 .docx 文件（含標題、繁體中文與表格）轉為 PDF。",
+    desc: "100% 離線純記憶體將 .docx 文件（含標題、繁體中文與自動換行表格）轉為 PDF。",
     endpoint: "/api/word-to-pdf",
     multiple: false,
     accept: ".docx",
@@ -159,7 +168,7 @@ const TOOL_CATALOG = [
     cat: "convert-to",
     tag: "[12] CONVERT TO",
     title: "Excel 轉 PDF (XLSX → PDF)",
-    desc: "離線將 .xlsx 試算表逐工作表排版轉換為橫向 A4 PDF。",
+    desc: "離線將 .xlsx 試算表逐工作表排版（支援長文字自動換行）轉為橫向 A4 PDF。",
     endpoint: "/api/excel-to-pdf",
     multiple: false,
     accept: ".xlsx",
@@ -259,14 +268,15 @@ const TOOL_CATALOG = [
     cat: "edit",
     tag: "[19] EDIT",
     title: "防偽浮水印 (Watermark)",
-    desc: "支援繁中/英文與圖片浮水印，可自訂斜角、透明度、位置或滿版平鋪。",
+    desc: "支援繁中/英文文字浮水印或圖片 Logo 浮水印，可自訂斜角、透明度與平鋪。",
     endpoint: "/api/watermark",
     multiple: false,
     accept: ".pdf",
     label: "選擇 PDF 檔案",
     filename: "watermarked.pdf",
     fields: `
-      <div class="form-group"><label>浮水印文字（支援中文與英文）</label><input type="text" name="text" placeholder="CONFIDENTIAL // 內部機密" required /></div>
+      <div class="form-group"><label>文字浮水印（支援中文與英文；若下方上傳圖片可留空）</label><input type="text" name="text" placeholder="CONFIDENTIAL // 內部機密" /></div>
+      <div class="form-group"><label>或上傳圖片浮水印（可選，PNG/JPG Logo）</label><input type="file" name="image_file" accept="image/*" /></div>
       <div class="form-row">
         <div class="form-group"><label>位置</label><select name="position"><option value="center" selected>置中斜向</option><option value="tile">全頁平鋪</option><option value="top-left">左上角</option><option value="top-right">右上角</option><option value="bottom-left">左下角</option><option value="bottom-right">右下角</option></select></div>
         <div class="form-group"><label>旋轉角度</label><input type="number" name="angle" value="-45" /></div>
@@ -319,7 +329,7 @@ const TOOL_CATALOG = [
     cat: "edit",
     tag: "[22] STUDIO",
     title: "互動編輯與手繪簽名 (Edit / Sign)",
-    desc: "在畫布上直接新增文字、螢光筆、矩形、畫筆、手繪電子簽名或區域塗黑。",
+    desc: "在畫布上直接新增文字、螢光筆、矩形、畫筆、手繪簽名、圖片印章或區域塗黑。",
     openView: "editor"
   },
 
@@ -397,8 +407,8 @@ function renderHistory() {
   }
   list.innerHTML = sessionHistory.map((item, idx) => `
     <div class="history-item">
-      <div style="font-weight:700;margin-bottom:4px;">${item.toolTitle}</div>
-      <div style="color:var(--muted);margin-bottom:6px;">${item.filename} · ${item.sizeKb} KB · ${item.time}</div>
+      <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(item.toolTitle)}</div>
+      <div style="color:var(--muted);margin-bottom:6px;">${escapeHtml(item.filename)} · ${escapeHtml(item.sizeKb)} KB · ${escapeHtml(item.time)}</div>
       <button class="mini-btn" onclick="downloadHistory(${idx})">重新下載</button>
     </div>
   `).join("");
@@ -424,8 +434,9 @@ document.getElementById("historyClearBtn").onclick = () => {
 };
 
 // ============================================================
-// Theme & Navigation
+// Theme, Navigation & Global Keyboard Shortcuts
 // ============================================================
+let activeView = "tools";
 const themeBtn = document.getElementById("themeToggleBtn");
 themeBtn.onclick = () => {
   document.body.classList.toggle("light-theme");
@@ -433,12 +444,27 @@ themeBtn.onclick = () => {
 };
 
 function switchView(viewName) {
+  activeView = viewName;
   document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.view === viewName));
   document.querySelectorAll(".view-section").forEach(s => s.classList.toggle("active", s.id === `view-${viewName}`));
 }
 
 document.querySelectorAll(".nav-tab").forEach(btn => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeModal();
+    document.getElementById("historyDrawer").classList.remove("open");
+    return;
+  }
+  const tag = (e.target && e.target.tagName) || "";
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+  if (activeView === "reader") {
+    if (e.key === "ArrowLeft") document.getElementById("readerPrevBtn").click();
+    if (e.key === "ArrowRight") document.getElementById("readerNextBtn").click();
+  }
 });
 
 // ============================================================
@@ -456,10 +482,10 @@ function renderToolGrid() {
     return matchCat && matchQ;
   });
   toolGrid.innerHTML = filtered.map(t => `
-    <div class="tool-card" data-tool="${t.id}" onclick="openTool('${t.id}')">
-      <div class="tool-tag"><span>${t.tag}</span></div>
-      <h3>${t.title}</h3>
-      <p>${t.desc}</p>
+    <div class="tool-card" data-tool="${escapeHtml(t.id)}" onclick="openTool('${escapeHtml(t.id)}')">
+      <div class="tool-tag"><span>${escapeHtml(t.tag)}</span></div>
+      <h3>${escapeHtml(t.title)}</h3>
+      <p>${escapeHtml(t.desc)}</p>
     </div>
   `).join("");
 }
@@ -476,16 +502,83 @@ renderToolGrid();
 renderHistory();
 
 // ============================================================
-// Standard Tool Modal Execution
+// Standard Tool Modal + Drag-and-Drop + Multi-file Queue
 // ============================================================
 let currentTool = "";
+let modalFiles = [];
 const modal = document.getElementById("modal");
 const modalTitle = document.getElementById("modalTitle");
 const fileInput = document.getElementById("fileInput");
 const fileLabel = document.getElementById("fileLabel");
+const modalDropzone = document.getElementById("modalDropzone");
+const modalFileQueue = document.getElementById("modalFileQueue");
 const extraFields = document.getElementById("extraFields");
 const statusMsg = document.getElementById("statusMsg");
 const submitBtn = document.getElementById("submitBtn");
+
+function renderModalFileQueue() {
+  const cfg = CONFIG_BY_ID[currentTool];
+  if (!modalFiles.length) {
+    modalFileQueue.innerHTML = "";
+    return;
+  }
+  const canReorder = cfg && cfg.multiple && modalFiles.length > 1;
+  modalFileQueue.innerHTML = modalFiles.map((f, idx) => `
+    <div class="file-queue-item">
+      <span class="file-queue-name">${idx + 1}. ${escapeHtml(f.name)} (${(f.size / 1024).toFixed(1)} KB)</span>
+      <div class="toolbar" style="gap:4px;">
+        ${canReorder ? `<button type="button" class="mini-btn" onclick="moveModalFile(${idx}, -1)" ${idx === 0 ? "disabled" : ""}>▲</button>` : ""}
+        ${canReorder ? `<button type="button" class="mini-btn" onclick="moveModalFile(${idx}, 1)" ${idx === modalFiles.length - 1 ? "disabled" : ""}>▼</button>` : ""}
+        <button type="button" class="mini-btn" style="color:var(--red);" onclick="removeModalFile(${idx})">✕</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+window.moveModalFile = function(idx, delta) {
+  const target = idx + delta;
+  if (target < 0 || target >= modalFiles.length) return;
+  const [item] = modalFiles.splice(idx, 1);
+  modalFiles.splice(target, 0, item);
+  renderModalFileQueue();
+};
+
+window.removeModalFile = function(idx) {
+  modalFiles.splice(idx, 1);
+  if (!modalFiles.length) fileInput.value = "";
+  renderModalFileQueue();
+};
+
+fileInput.addEventListener("change", () => {
+  const cfg = CONFIG_BY_ID[currentTool];
+  const incoming = Array.from(fileInput.files || []);
+  if (!incoming.length) return;
+  if (cfg && cfg.multiple) {
+    modalFiles.push(...incoming);
+  } else {
+    modalFiles = [incoming[0]];
+  }
+  renderModalFileQueue();
+});
+
+modalDropzone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  modalDropzone.classList.add("dragover");
+});
+modalDropzone.addEventListener("dragleave", () => modalDropzone.classList.remove("dragover"));
+modalDropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  modalDropzone.classList.remove("dragover");
+  const cfg = CONFIG_BY_ID[currentTool];
+  const dropped = Array.from(e.dataTransfer.files || []);
+  if (!dropped.length) return;
+  if (cfg && cfg.multiple) {
+    modalFiles.push(...dropped);
+  } else {
+    modalFiles = [dropped[0]];
+  }
+  renderModalFileQueue();
+});
 
 window.openTool = function(toolId) {
   const cfg = CONFIG_BY_ID[toolId];
@@ -495,11 +588,13 @@ window.openTool = function(toolId) {
     return;
   }
   currentTool = toolId;
+  modalFiles = [];
   modalTitle.textContent = cfg.title;
   fileLabel.textContent = cfg.label;
   fileInput.multiple = Boolean(cfg.multiple);
   fileInput.accept = cfg.accept || ".pdf";
   fileInput.value = "";
+  renderModalFileQueue();
   extraFields.innerHTML = cfg.fields || "";
   statusMsg.textContent = "";
   modal.classList.add("active");
@@ -533,18 +628,27 @@ function triggerDownload(blob, filename) {
 document.getElementById("toolForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const cfg = CONFIG_BY_ID[currentTool];
-  const formData = new FormData();
+  const filesToSend = modalFiles.length ? modalFiles : Array.from(fileInput.files || []);
+  if (!filesToSend.length) {
+    statusMsg.style.color = "var(--red)";
+    statusMsg.textContent = "❌ 請先選擇或拖放檔案";
+    return;
+  }
 
+  const formData = new FormData();
   if (cfg.multiple) {
-    for (const f of fileInput.files) formData.append("files", f);
+    for (const f of filesToSend) formData.append("files", f);
   } else {
-    formData.append("file", fileInput.files[0]);
+    formData.append("file", filesToSend[0]);
   }
 
   let outFilename = cfg.filename;
   extraFields.querySelectorAll("input, select").forEach(inp => {
-    if (inp.type === "checkbox") formData.append(inp.name, inp.checked);
-    else {
+    if (inp.type === "checkbox") {
+      formData.append(inp.name, inp.checked);
+    } else if (inp.type === "file") {
+      if (inp.files && inp.files[0]) formData.append(inp.name, inp.files[0]);
+    } else {
       formData.append(inp.name, inp.value);
       if (currentTool === "ocr" && inp.name === "output_mode" && inp.value === "text") {
         outFilename = "ocr_extracted.txt";
@@ -583,32 +687,40 @@ document.getElementById("toolForm").addEventListener("submit", async (e) => {
 });
 
 // ============================================================
-// VIEW 2: MULTI-TAB PDF READER
+// VIEW 2: MULTI-TAB PDF READER + METADATA INSPECTOR
 // ============================================================
-const readerDocs = []; // [{id, name, file, pageCount, curPage, zoom, hits}]
+const readerDocs = [];
 let activeReaderId = null;
 
 async function openReaderFiles(fileList) {
+  const stage = document.getElementById("readerStage");
   for (const file of fileList) {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("include_thumbnails", "false");
     const res = await fetch("/api/inspect", { method: "POST", body: fd });
-    if (!res.ok) continue;
+    if (!res.ok) {
+      const msg = await parseErrorResponse(res);
+      stage.innerHTML = `<p style="color:var(--red);align-self:center;">❌ 無法開啟 ${escapeHtml(file.name)}：${escapeHtml(msg)}</p>`;
+      continue;
+    }
     const info = await res.json();
     const docObj = {
       id: Date.now() + Math.random(),
       name: file.name,
       file,
       pageCount: info.page_count,
+      metadata: info.metadata || {},
       curPage: 1,
       zoom: 1.5,
-      hits: []
+      hits: [],
+      lastImgUrl: null
     };
     readerDocs.push(docObj);
     activeReaderId = docObj.id;
   }
   renderReaderTabs();
+  renderReaderMetadata();
   renderReaderCurrentPage();
 }
 
@@ -620,24 +732,55 @@ function renderReaderTabs() {
   const strip = document.getElementById("readerTabs");
   strip.innerHTML = readerDocs.map(d => `
     <div class="doc-tab ${d.id === activeReaderId ? "active" : ""}" onclick="selectReaderTab(${d.id})">
-      <span>📄 ${d.name} (${d.pageCount}頁)</span>
+      <span>📄 ${escapeHtml(d.name)} (${d.pageCount}頁)</span>
       <span onclick="closeReaderTab(event, ${d.id})" style="opacity:0.7;">&times;</span>
     </div>
   `).join("");
 }
 
+function renderReaderMetadata() {
+  const box = document.getElementById("readerMetaBox");
+  const d = getActiveReaderDoc();
+  if (!d) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  const entries = Object.entries(d.metadata || {}).filter(([, v]) => v && String(v).trim());
+  if (!entries.length) {
+    box.innerHTML = `<strong>隱藏 Metadata 檢視：</strong> <span style="color:var(--green);">✅ 乾淨無隱藏 Metadata 軌跡</span>`;
+  } else {
+    box.innerHTML = `
+      <div><strong>隱藏 Metadata 檢視（共 ${entries.length} 項欄位）</strong> — 若需清除請使用「不可逆密文塗黑 & 清除軌跡」工具</div>
+      <div class="meta-grid">
+        ${entries.map(([k, v]) => `<div class="meta-kv"><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</div>`).join("")}
+      </div>`;
+  }
+}
+
+document.getElementById("readerMetaBtn").onclick = () => {
+  const box = document.getElementById("readerMetaBox");
+  renderReaderMetadata();
+  box.style.display = box.style.display === "none" ? "block" : "none";
+};
+
 window.selectReaderTab = function(id) {
   activeReaderId = id;
   renderReaderTabs();
+  renderReaderMetadata();
   renderReaderCurrentPage();
 };
 
 window.closeReaderTab = function(ev, id) {
   ev.stopPropagation();
   const idx = readerDocs.findIndex(d => d.id === id);
-  if (idx >= 0) readerDocs.splice(idx, 1);
+  if (idx >= 0) {
+    if (readerDocs[idx].lastImgUrl) URL.revokeObjectURL(readerDocs[idx].lastImgUrl);
+    readerDocs.splice(idx, 1);
+  }
   activeReaderId = readerDocs.length ? readerDocs[0].id : null;
   renderReaderTabs();
+  renderReaderMetadata();
   renderReaderCurrentPage();
 };
 
@@ -645,12 +788,12 @@ async function renderReaderCurrentPage() {
   const doc = getActiveReaderDoc();
   const stage = document.getElementById("readerStage");
   const hasDoc = Boolean(doc);
-  ["readerPrevBtn", "readerNextBtn", "readerZoomInBtn", "readerZoomOutBtn", "readerSearchBtn", "readerPrintBtn"].forEach(id => {
+  ["readerPrevBtn", "readerNextBtn", "readerZoomInBtn", "readerZoomOutBtn", "readerSearchBtn", "readerPrintBtn", "readerMetaBtn"].forEach(id => {
     document.getElementById(id).disabled = !hasDoc;
   });
   if (!doc) {
     document.getElementById("readerPageIndicator").textContent = "0 / 0";
-    stage.innerHTML = `<p style="color:var(--muted);align-self:center;">請點擊上方「開啟 PDF 分頁」載入本機 PDF 檔案。</p>`;
+    stage.innerHTML = `<p style="color:var(--muted);align-self:center;">請點擊上方「開啟 PDF 分頁」載入本機 PDF 檔案（支援 ← / → 方向鍵翻頁）。</p>`;
     return;
   }
   document.getElementById("readerPageIndicator").textContent = `${doc.curPage} / ${doc.pageCount}`;
@@ -663,7 +806,8 @@ async function renderReaderCurrentPage() {
   const res = await fetch("/api/render-page", { method: "POST", body: fd });
   if (!res.ok) return;
   const blob = await res.blob();
-  const imgUrl = URL.createObjectURL(blob);
+  if (doc.lastImgUrl) URL.revokeObjectURL(doc.lastImgUrl);
+  doc.lastImgUrl = URL.createObjectURL(blob);
 
   const pageHit = doc.hits.find(h => h.page === doc.curPage);
   const hitOverlays = pageHit
@@ -674,7 +818,7 @@ async function renderReaderCurrentPage() {
 
   stage.innerHTML = `
     <div class="page-canvas-box">
-      <img id="readerRenderedImg" src="${imgUrl}" alt="Page ${doc.curPage}" />
+      <img id="readerRenderedImg" src="${doc.lastImgUrl}" alt="Page ${doc.curPage}" />
       ${hitOverlays}
     </div>`;
 }
@@ -727,7 +871,7 @@ document.getElementById("readerPrintBtn").onclick = () => {
 // VIEW 3: VISUAL ORGANIZER
 // ============================================================
 let orgFile = null;
-let orgItems = []; // [{uid, page, rotate, thumbnail}]
+let orgItems = [];
 let dragSrcIdx = null;
 
 document.getElementById("orgFileInput").addEventListener("change", async (e) => {
@@ -801,7 +945,7 @@ window.orgDup = (idx) => {
   renderOrgGrid();
 };
 window.orgDel = (idx) => {
-  if (orgItems.length <= 1) return alert("至少須保留 1 頁");
+  if (orgItems.length <= 1) return;
   orgItems.splice(idx, 1);
   renderOrgGrid();
 };
@@ -829,16 +973,17 @@ document.getElementById("orgExportBtn").onclick = async () => {
 };
 
 // ============================================================
-// VIEW 4: INTERACTIVE EDITOR & SIGNATURE PAD
+// VIEW 4: INTERACTIVE EDITOR, SIGNATURE PAD & STAMP
 // ============================================================
 let editorFile = null;
 let editorPageCount = 0;
 let editorCurPage = 1;
 let editorTool = "text";
-let editorAnnotations = []; // [{page, type, ...}]
+let editorAnnotations = [];
 let pendingSignatureB64 = null;
+let pendingStampB64 = null;
+let editorLastImgUrl = null;
 
-// Signature Pad Canvas
 const sigCanvas = document.getElementById("sigCanvas");
 const sigCtx = sigCanvas.getContext("2d");
 let sigDrawing = false;
@@ -870,20 +1015,36 @@ document.getElementById("sigUseBtn").onclick = () => {
   document.getElementById("sigDrawer").style.display = "none";
   const st = document.getElementById("editorStatus");
   st.style.color = "var(--green)";
-  st.textContent = "簽名已就緒！請在下方 PDF 頁面點擊或拖曳框出簽名放置位置。";
+  st.textContent = "簽名已就緒！請在下方 PDF 頁面點擊要放置的位置。";
 };
+
+document.getElementById("editorStampInput").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingStampB64 = reader.result;
+    const st = document.getElementById("editorStatus");
+    st.style.color = "var(--green)";
+    st.textContent = `印章圖片「${f.name}」已就緒！請在下方 PDF 頁面點擊要放置的位置。`;
+  };
+  reader.readAsDataURL(f);
+});
 
 document.querySelectorAll("[data-etool]").forEach(btn => {
   btn.addEventListener("click", () => {
     editorTool = btn.dataset.etool;
     document.querySelectorAll("[data-etool]").forEach(b => b.classList.toggle("active", b === btn));
     document.getElementById("sigDrawer").style.display = editorTool === "signature" ? "block" : "none";
+    document.getElementById("editorTextInput").style.display = editorTool === "text" ? "inline-block" : "none";
+    document.getElementById("editorStampLabel").style.display = editorTool === "stamp" ? "inline-flex" : "none";
   });
 });
 
 document.getElementById("editorFileInput").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   if (!f) return;
+  const st = document.getElementById("editorStatus");
   editorFile = f;
   editorAnnotations = [];
   editorCurPage = 1;
@@ -891,12 +1052,17 @@ document.getElementById("editorFileInput").addEventListener("change", async (e) 
   fd.append("file", f);
   fd.append("include_thumbnails", "false");
   const res = await fetch("/api/inspect", { method: "POST", body: fd });
-  if (!res.ok) return;
+  if (!res.ok) {
+    st.style.color = "var(--red)";
+    st.textContent = "❌ 錯誤：" + (await parseErrorResponse(res));
+    return;
+  }
   const info = await res.json();
   editorPageCount = info.page_count;
   ["editorSaveBtn", "editorPrevBtn", "editorNextBtn", "editorUndoBtn", "editorClearBtn"].forEach(id => {
     document.getElementById(id).disabled = false;
   });
+  st.textContent = "";
   renderEditorPage();
 });
 
@@ -909,11 +1075,13 @@ async function renderEditorPage() {
   fd.append("zoom", "1.5");
   const res = await fetch("/api/render-page", { method: "POST", body: fd });
   if (!res.ok) return;
-  const url = URL.createObjectURL(await res.blob());
+  if (editorLastImgUrl) URL.revokeObjectURL(editorLastImgUrl);
+  editorLastImgUrl = URL.createObjectURL(await res.blob());
+
   const stage = document.getElementById("editorStage");
   stage.innerHTML = `
     <div class="page-canvas-box" id="editorCanvasBox">
-      <img id="editorBgImg" src="${url}" alt="Editor Page" />
+      <img id="editorBgImg" src="${editorLastImgUrl}" alt="Editor Page" />
       <canvas id="editorOverlay" class="overlay-canvas"></canvas>
     </div>`;
 
@@ -940,11 +1108,15 @@ function bindEditorCanvasEvents(ov) {
     const size = Number(document.getElementById("editorSize").value || 18);
 
     if (editorTool === "text") {
-      const txt = prompt("請輸入要加入的文字（支援中英文）：");
-      if (txt && txt.trim()) {
-        editorAnnotations.push({ page: editorCurPage, type: "text", x: nx, y: ny, text: txt.trim(), fontsize: size, color });
-        redrawEditorOverlay();
+      const txt = document.getElementById("editorTextInput").value.trim();
+      if (!txt) {
+        const st = document.getElementById("editorStatus");
+        st.style.color = "var(--amber)";
+        st.textContent = "請先在工具列的文字輸入框填寫要放置的內容。";
+        return;
       }
+      editorAnnotations.push({ page: editorCurPage, type: "text", x: nx, y: ny, text: txt, fontsize: size, color });
+      redrawEditorOverlay();
       return;
     }
 
@@ -961,6 +1133,26 @@ function bindEditorCanvasEvents(ov) {
         w: 0.25,
         h: 0.08,
         image_b64: pendingSignatureB64
+      });
+      redrawEditorOverlay();
+      return;
+    }
+
+    if (editorTool === "stamp") {
+      if (!pendingStampB64) {
+        const st = document.getElementById("editorStatus");
+        st.style.color = "var(--amber)";
+        st.textContent = "請先點擊上方「選擇印章圖」上傳 PNG/JPG 圖片。";
+        return;
+      }
+      editorAnnotations.push({
+        page: editorCurPage,
+        type: "image",
+        x: Math.max(0, nx - 0.09),
+        y: Math.max(0, ny - 0.06),
+        w: 0.18,
+        h: 0.12,
+        image_b64: pendingStampB64
       });
       redrawEditorOverlay();
       return;
@@ -1052,7 +1244,7 @@ function redrawEditorOverlay(preview = {}) {
       ctx.moveTo(a.points[0][0] * W, a.points[0][1] * H);
       for (const [px, py] of a.points.slice(1)) ctx.lineTo(px * W, py * H);
       ctx.stroke();
-    } else if (a.type === "signature") {
+    } else if (a.type === "signature" || a.type === "image") {
       const im = new Image();
       im.src = a.image_b64;
       im.onload = () => ctx.drawImage(im, a.x * W, a.y * H, a.w * W, a.h * H);
@@ -1152,7 +1344,7 @@ document.getElementById("compareForm").addEventListener("submit", async (e) => {
           <figure><figcaption>修訂版本 (B)</figcaption><img src="${p.img_b}" /></figure>
           <figure><figcaption>紅色差異標記</figcaption><img src="${p.img_diff}" /></figure>
         </div>
-        ${p.text_diff ? `<pre class="diff-pre">${p.text_diff.replace(/</g, "&lt;")}</pre>` : ""}
+        ${p.text_diff ? `<pre class="diff-pre">${escapeHtml(p.text_diff)}</pre>` : ""}
       </div>
     `).join("");
   } catch (err) {
@@ -1185,23 +1377,23 @@ function renderPipelineSteps() {
   list.innerHTML = pipelineSteps.map((s, idx) => {
     let controls = "";
     if (s.op === "rotate") {
-      controls = `角度 <input type="number" value="${s.params.angle}" onchange="updatePipeParam(${idx},'angle',Number(this.value))" style="width:80px;" /> 頁碼 <input type="text" value="${s.params.page_range}" onchange="updatePipeParam(${idx},'page_range',this.value)" style="width:90px;" />`;
+      controls = `角度 <input type="number" value="${escapeHtml(s.params.angle)}" onchange="updatePipeParam(${idx},'angle',Number(this.value))" style="width:80px;" /> 頁碼 <input type="text" value="${escapeHtml(s.params.page_range)}" onchange="updatePipeParam(${idx},'page_range',this.value)" style="width:90px;" />`;
     } else if (s.op === "compress") {
       controls = `等級 <select onchange="updatePipeParam(${idx},'level',this.value)" style="width:120px;"><option value="low" ${s.params.level==="low"?"selected":""}>low</option><option value="medium" ${s.params.level==="medium"?"selected":""}>medium</option><option value="high" ${s.params.level==="high"?"selected":""}>high</option></select>`;
     } else if (s.op === "page_numbers") {
-      controls = `格式 <input type="text" value="${s.params.fmt}" onchange="updatePipeParam(${idx},'fmt',this.value)" style="width:140px;" />`;
+      controls = `格式 <input type="text" value="${escapeHtml(s.params.fmt)}" onchange="updatePipeParam(${idx},'fmt',this.value)" style="width:140px;" />`;
     } else if (s.op === "watermark") {
-      controls = `文字 <input type="text" value="${s.params.text}" onchange="updatePipeParam(${idx},'text',this.value)" style="width:180px;" />`;
+      controls = `文字 <input type="text" value="${escapeHtml(s.params.text)}" onchange="updatePipeParam(${idx},'text',this.value)" style="width:180px;" />`;
     } else if (s.op === "redact") {
-      controls = `關鍵字 <input type="text" value="${s.params.keywords}" placeholder="逗號分隔" onchange="updatePipeParam(${idx},'keywords',this.value)" style="width:180px;" />`;
+      controls = `關鍵字 <input type="text" value="${escapeHtml(s.params.keywords)}" placeholder="逗號分隔" onchange="updatePipeParam(${idx},'keywords',this.value)" style="width:180px;" />`;
     } else if (s.op === "remove_pages") {
-      controls = `頁碼 <input type="text" value="${s.params.page_range}" onchange="updatePipeParam(${idx},'page_range',this.value)" style="width:100px;" />`;
+      controls = `頁碼 <input type="text" value="${escapeHtml(s.params.page_range)}" onchange="updatePipeParam(${idx},'page_range',this.value)" style="width:100px;" />`;
     } else if (s.op === "encrypt") {
-      controls = `密碼 <input type="password" value="${s.params.password}" placeholder="設定密碼" onchange="updatePipeParam(${idx},'password',this.value)" style="width:140px;" />`;
+      controls = `密碼 <input type="password" value="${escapeHtml(s.params.password)}" placeholder="設定密碼" onchange="updatePipeParam(${idx},'password',this.value)" style="width:140px;" />`;
     }
     return `
       <div class="pipeline-step">
-        <div><strong>#${idx + 1} ${PIPELINE_DEFAULTS[s.op].label}</strong></div>
+        <div><strong>#${idx + 1} ${escapeHtml(PIPELINE_DEFAULTS[s.op].label)}</strong></div>
         <div class="toolbar">${controls} <button class="mini-btn" style="color:var(--red);" onclick="removePipeStep(${idx})">移除</button></div>
       </div>`;
   }).join("");

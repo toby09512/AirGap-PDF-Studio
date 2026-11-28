@@ -40,6 +40,20 @@ def _font_kwargs(text: str) -> dict[str, str]:
     return {"fontname": "china-t"}
 
 
+def open_unlocked_pdf(pdf_bytes: bytes) -> fitz.Document:
+    """開啟 PDF 位元組流並驗證未受密碼鎖定，避免底層拋出模糊的 500 錯誤。"""
+    if not pdf_bytes:
+        raise ValueError("PDF 檔案內容為空")
+    try:
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    except Exception as exc:
+        raise ValueError(f"無法解析 PDF 檔案，檔案可能已損毀或格式不正確：{exc}") from exc
+    if doc.needs_pass:
+        doc.close()
+        raise ValueError("此 PDF 受密碼保護，請先使用「解除密碼保護 (Unlock PDF)」解鎖後再處理")
+    return doc
+
+
 def parse_page_range(page_range: str, total_pages: int) -> list[int]:
     """
     將 1-indexed 頁碼範圍字串（如 '1-3, 5, 7-9' 或 'all'）解析為 0-indexed 頁碼清單。
@@ -90,8 +104,11 @@ def merge_pdfs(pdf_bytes_list: list[bytes]) -> bytes:
         for idx, pdf_bytes in enumerate(pdf_bytes_list, start=1):
             if not pdf_bytes:
                 raise ValueError(f"第 {idx} 個檔案為空")
-            with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+            doc = open_unlocked_pdf(pdf_bytes)
+            try:
                 merged_doc.insert_pdf(doc)
+            finally:
+                doc.close()
 
         output = io.BytesIO()
         merged_doc.save(output, garbage=4, deflate=True)
@@ -109,7 +126,7 @@ def split_pdf(pdf_bytes: bytes, page_range: str) -> bytes:
     if not page_range or not page_range.strip():
         raise ValueError("請輸入頁碼範圍（例如：1-3, 5）")
 
-    src_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    src_doc = open_unlocked_pdf(pdf_bytes)
     new_doc = fitz.open()
     try:
         selected_pages = parse_page_range(page_range, len(src_doc))
@@ -131,7 +148,7 @@ def split_pdf_to_zip(pdf_bytes: bytes, chunk_size: int = 1) -> bytes:
     if chunk_size < 1:
         raise ValueError("每檔頁數必須大於或等於 1")
 
-    src_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    src_doc = open_unlocked_pdf(pdf_bytes)
     try:
         total = len(src_doc)
         if total == 0:
@@ -168,7 +185,7 @@ def remove_pages(pdf_bytes: bytes, page_range: str) -> bytes:
     if not page_range or not page_range.strip():
         raise ValueError("請輸入要刪除的頁碼範圍（例如：2, 4-5）")
 
-    src_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    src_doc = open_unlocked_pdf(pdf_bytes)
     new_doc = fitz.open()
     try:
         total = len(src_doc)
@@ -195,7 +212,7 @@ def rotate_pdf(pdf_bytes: bytes, angle: int = 90, page_range: str = "all") -> by
     if angle % 90 != 0:
         raise ValueError("旋轉角度必須為 90 的倍數（90、180、270）")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         target_pages = set(parse_page_range(page_range or "all", len(doc)))
         for idx in target_pages:
@@ -219,7 +236,7 @@ def organize_pdf(pdf_bytes: bytes, page_ops: list[dict[str, Any]]) -> bytes:
     if not page_ops:
         raise ValueError("至少須保留 1 個頁面")
 
-    src_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    src_doc = open_unlocked_pdf(pdf_bytes)
     new_doc = fitz.open()
     try:
         total = len(src_doc)
@@ -272,13 +289,12 @@ def add_page_numbers(
 
     template = fmt if fmt and fmt.strip() else "{n} / {total}"
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         total = len(doc)
         for idx, page in enumerate(doc):
             num = start_number + idx
             label = template.replace("{n}", str(num)).replace("{total}", str(total))
-            fontname = _select_fontname(label)
             rect = page.rect
 
             if "top" in pos:
@@ -324,7 +340,7 @@ def encrypt_pdf(
     if not password:
         raise ValueError("請輸入加密密碼")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         perms = fitz.PDF_PERM_ACCESSIBILITY
         if allow_print:
@@ -374,7 +390,7 @@ def redact_and_sanitize_pdf(
     if not pdf_bytes:
         raise ValueError("PDF 檔案內容為空")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         clean_keywords = [k.strip() for k in keywords if k and k.strip()]
         for page in doc:
@@ -415,7 +431,7 @@ def add_watermark(
     safe_opacity = max(0.05, min(1.0, float(opacity)))
     safe_fontsize = max(8, min(144, int(fontsize)))
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         if watermark_image_bytes:
             # 圖片浮水印：於純記憶體套用透明度並縮放貼上
@@ -504,7 +520,7 @@ def compress_pdf(pdf_bytes: bytes, level: str = "medium") -> bytes:
     if lvl not in {"low", "medium", "high"}:
         raise ValueError("壓縮等級僅支援 low、medium、high")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         if lvl in {"medium", "high"}:
             max_dim = 1600 if lvl == "medium" else 1000
@@ -560,7 +576,7 @@ def repair_pdf(pdf_bytes: bytes) -> bytes:
     if not pdf_bytes:
         raise ValueError("PDF 檔案內容為空")
 
-    src_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    src_doc = open_unlocked_pdf(pdf_bytes)
     try:
         output = io.BytesIO()
         try:
@@ -597,7 +613,7 @@ def pdf_to_images_zip(
     if dpi < 50 or dpi > 600:
         raise ValueError("DPI 解析度須介於 50 至 600 之間")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         pages = parse_page_range(page_range or "all", len(doc))
         zip_buf = io.BytesIO()
@@ -680,7 +696,7 @@ def pdf_to_markdown(pdf_bytes: bytes) -> str:
     if not pdf_bytes:
         raise ValueError("PDF 檔案內容為空")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    doc = open_unlocked_pdf(pdf_bytes)
     try:
         return pymupdf4llm.to_markdown(doc, show_progress=False)
     finally:

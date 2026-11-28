@@ -63,11 +63,13 @@
               ＋ 開啟 PDF 分頁
               <input type="file" id="readerFileInput" accept=".pdf" multiple style="display:none;" />
             </label>
+            <button class="btn btn-secondary" id="readerMetaBtn" disabled>隱藏 Metadata</button>
             <button class="btn btn-secondary" id="readerPrintBtn" disabled>列印本頁</button>
           </div>
         </div>
 
         <div class="tab-strip" id="readerTabs"></div>
+        <div class="meta-box" id="readerMetaBox" style="display:none;"></div>
 
         <div class="toolbar" style="margin-bottom:12px;">
           <button class="btn btn-secondary" id="readerPrevBtn" disabled>◀ 上一頁</button>
@@ -131,7 +133,13 @@
           <button class="btn btn-secondary" data-etool="rect">▭ 矩形框</button>
           <button class="btn btn-secondary" data-etool="draw">✎ 畫筆</button>
           <button class="btn btn-secondary" data-etool="signature">✍ 手繪簽名</button>
+          <button class="btn btn-secondary" data-etool="stamp">🖼 圖片印章</button>
           <button class="btn btn-secondary" data-etool="redact_rect">■ 區域塗黑</button>
+          <input type="text" id="editorTextInput" value="已審閱 Approved" placeholder="輸入要放置的文字..." style="width:170px;" />
+          <label class="btn btn-secondary" id="editorStampLabel" style="display:none;margin:0;cursor:pointer;">
+            選擇印章圖
+            <input type="file" id="editorStampInput" accept="image/*" style="display:none;" />
+          </label>
           <input type="color" id="editorColor" value="#ef4444" title="色彩" style="width:40px;height:34px;padding:2px;" />
           <input type="number" id="editorSize" value="18" min="8" max="72" title="字體/筆刷大小" style="width:70px;" />
           <button class="btn btn-secondary" id="editorPrevBtn" disabled>◀ 上頁</button>
@@ -233,7 +241,11 @@
       <form id="toolForm">
         <div class="form-group">
           <label id="fileLabel">選擇 PDF 檔案</label>
-          <input type="file" id="fileInput" accept=".pdf" required />
+          <div class="dropzone" id="modalDropzone">
+            <input type="file" id="fileInput" accept=".pdf" />
+            <div class="dropzone-hint">可點擊選檔，或直接將檔案拖放至此區域（全程本地記憶體處理）</div>
+            <div class="file-queue" id="modalFileQueue"></div>
+          </div>
         </div>
         <div id="extraFields"></div>
         <button type="submit" class="submit-btn" id="submitBtn">執行本地處理並下載</button>
